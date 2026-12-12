@@ -10,7 +10,7 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
+Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, `sampling.py`, `checkpoint.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
 
 Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
@@ -113,7 +113,7 @@ relatorio/      # tabelas e curvas SVG geradas pelo report.py
 RELATORIO.md    # relatório final: validação da implementação + experimentos
 ```
 
-Ordem de leitura e de dependência: `text` → `batches` → `losses` → `rnn` → `optim` → `train` → `sampling`. **Cada módulo depende só dos anteriores**; não introduza imports na direção contrária.
+Ordem de leitura e de dependência: `text` → `batches` → `losses` → `rnn` → `optim` → `sampling` → `checkpoint` → `train`. **Cada módulo depende só dos anteriores**; não introduza imports na direção contrária.
 
 ### Pré-processamento (`prepare_data.py` + `text.py`)
 
@@ -131,8 +131,8 @@ Estes contratos permitem que Eduardo e Nicole trabalhem em paralelo. **Fechem-no
 - **Vocabulário** (`charrnn/text.py`): `Vocabulary.from_text(text)` monta o vocabulário com o texto inteiro, antes da divisão treino/validação; `vocab.chars` é a lista ordenada de caracteres (é o que o checkpoint guarda; `Vocabulary(chars)` reconstrói); `vocab.size` = `V`; `vocab.encode(text) -> np.ndarray int64 (N,)`, que levanta `ValueError` com caractere desconhecido; `vocab.decode(indices) -> str`. `one_hot(indices, V)` devolve float64 com forma `indices.shape + (V,)`.
 - **Lotes:** `iterate_batches(data, batch_size, seq_length)` gera `(inputs, targets)` inteiros `(B, T)`, com `targets` = `inputs` deslocado em 1 caractere, e lotes contíguos (a linha `b` do lote `k+1` continua a linha `b` do lote `k`) para o estado oculto ser levado adiante.
 - **Otimizadores** (`charrnn/optim.py`): `SGD(learning_rate)`, `Adagrad(learning_rate=0.1)` e `Adam(learning_rate=0.002)`, cada um com `update(params, grads)`, que altera `params` no lugar (os arrays continuam os mesmos objetos) e levanta `KeyError` se as chaves de `params` e `grads` forem diferentes. Crie o otimizador uma vez, antes do loop: ele guarda estado entre passos. `clip_gradients(grads, clip)` limita cada componente a `[-clip, clip]` (`np.clip`), também no lugar, e não devolve nada; chame entre `backward` e `update`.
-- **Checkpoint:** um `.npz` com parâmetros, vocabulário e configuração (hiperparâmetros), suficiente para `generate.py` funcionar sozinho. Assinaturas propostas pelo `train.py` (a confirmar pela Nicole): `charrnn/checkpoint.py` com `save_checkpoint(path, params, vocab, config)` e `load_checkpoint(path) -> (params, vocab, config)`.
-- **Amostragem** (proposta pelo `train.py`, a confirmar pela Nicole): `charrnn/sampling.py` com `sample(model, vocab, length, temperature=1.0, prime="", seed=None) -> str`, que devolve só o texto gerado (sem o `prime`) usando `model.step`. Enquanto `checkpoint.py` e `sampling.py` não existem, o `train.py` avisa e segue sem `best.npz` e sem `samples.txt`.
+- **Checkpoint** (`charrnn/checkpoint.py`): um `.npz` com parâmetros, vocabulário e configuração (hiperparâmetros), suficiente para `generate.py` e `evaluate.py` funcionarem sozinhos. `save_checkpoint(path, params, vocab, config)` grava no nome exato de `path` (escreve num temporário e renomeia, então um Ctrl+C não deixa o arquivo pela metade); `config` é um dict que vira JSON. `load_checkpoint(path) -> (params, vocab, config)` lê sem pickle e devolve cópias graváveis dos parâmetros.
+- **Amostragem** (`charrnn/sampling.py`): `sample(model, vocab, length, temperature=1.0, prime="", seed=None) -> str` devolve só o texto gerado (sem o `prime`), usando `model.step` com um caractere por vez e estado `(H,)`, então serve às duas classes. Sem `prime`, começa depois de um `\n`. `temperature` precisa ser > 0; `prime` com caractere fora do vocabulário levanta `ValueError`. `apply_temperature(logits, temperature)` dá as probabilidades do próximo caractere.
 
 ### Contratos para experimentos
 
