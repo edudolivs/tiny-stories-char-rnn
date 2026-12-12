@@ -152,18 +152,18 @@ O H = 128 vence nos primeiros passos, mas depois de uns 6.600 passos a validaç�
 
 ### Testes passando
 
-Em 12/12/2026, sobre a `main` com o `generate.py` e o `evaluate.py`:
+Em 12/12/2026, sobre a `main` com o `generate.py`, o `evaluate.py` e o `benchmark.py`:
 
 ```
 $ python -m unittest discover -s tests
-Ran 245 tests in 4.401s
+Ran 260 tests in 1.494s
 
-OK
+OK (skipped=1)
 $ python -m scripts.check_refs
 OK: 17 conceitos, todos com marcador e seção
 ```
 
-Com o `benchmark.py` (8 testes) são 253. Esta seção deve ser atualizada com a contagem final quando o projeto fechar.
+O teste pulado é `TestRealDatasets`, que só roda quando há textos em `data/processed/` (a pasta fica fora do git). Esta seção deve ser atualizada com a contagem final quando o projeto fechar.
 
 ## 2. Experimentos
 
@@ -171,7 +171,7 @@ Cada experimento muda uma variável a partir da configuração base (seção "Co
 
 ### E01 — Orçamento de tempo
 
-Responsável: Nicole.
+Responsável: Eduardo.
 
 - **Decisão que valida:** Orçamento: que tamanho de modelo cabe em 2 h.
 - **Hipótese:** (a preencher)
@@ -186,7 +186,7 @@ Responsável: Nicole.
 
 ### E02 — Maiúsculas × minúsculas
 
-Responsável: Nicole.
+Responsável: Eduardo.
 
 - **Decisão que valida:** Maiúsculas × minúsculas.
 - **Hipótese:** (a preencher)
@@ -231,7 +231,7 @@ Responsável: Eduardo.
 
 ### E05 — Passos de BPTT
 
-Responsável: Nicole.
+Responsável: Eduardo.
 
 - **Decisão que valida:** Passos de BPTT.
 - **Hipótese:** (a preencher)
@@ -246,7 +246,7 @@ Responsável: Nicole.
 
 ### E06 — Otimizador e taxa
 
-Responsável: Nicole.
+Responsável: Eduardo.
 
 - **Decisão que valida:** Otimizador e taxa de aprendizado.
 - **Hipótese:** (a preencher)
@@ -291,7 +291,7 @@ Responsável: Eduardo.
 
 ## 3. Modelo final (E09)
 
-Responsável: Eduardo e Nicole.
+Responsável: Eduardo.
 
 - **Configuração:** melhor combinação de E02–E07, 120 min (a preencher).
 - **Curvas:** (a preencher)
