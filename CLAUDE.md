@@ -77,6 +77,8 @@ python -m scripts.benchmark
 python -m scripts.check_refs
 ```
 
+`prepare_data` aceita `names`, `alice`, `frankenstein`, `sherlock`, `pride`, `shakespeare` e `tinystories` (validação do TinyStories; `--max-chars` recua até a última linha em branco para não partir uma história). Baixa para `data/raw/` (reaproveita o arquivo se já existir) e grava o texto limpo em `data/processed/`; a pasta `data/` fica fora do git. No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos.
+
 (Nomes de subcomandos/flags além de `--keep-digits`, `--max-chars`, `--max-minutes`, `--prime`, `--temperature` e `--length` ainda não estão definidos no plano; ajuste aqui quando forem implementados.)
 
 ## Arquitetura

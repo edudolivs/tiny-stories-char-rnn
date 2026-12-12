@@ -1,0 +1,151 @@
+"""Limpeza de texto: transforma um texto bruto em inglês num texto com vocabulário pequeno.
+
+Os passos seguem a ordem do plano (1 a 5); as estatísticas (passo 6) ficam em
+`text_stats`. Vocabulário, encode e decode entram na fase 1.
+"""
+
+import string
+import unicodedata
+from collections import Counter
+
+GUTENBERG_START = "*** START OF"
+GUTENBERG_END = "*** END OF"
+END_OF_TEXT = "<|endoftext|>"
+
+PUNCTUATION = ".,;:!?'\"-()"
+
+# Caracteres trocados antes de normalizar: aspas curvas viram aspas retas e
+# todos os tipos de travessão viram hífen.
+CHAR_REPLACEMENTS = {
+    "‘": "'",  # aspa simples de abertura
+    "’": "'",  # aspa simples de fechamento (e apóstrofo tipográfico)
+    "‚": "'",
+    "‛": "'",
+    "′": "'",  # sinal de minuto, usado como apóstrofo
+    "´": "'",  # acento agudo solto
+    "`": "'",
+    "“": '"',  # aspa dupla de abertura
+    "”": '"',  # aspa dupla de fechamento
+    "„": '"',
+    "‟": '"',
+    "″": '"',
+    "«": '"',  # aspas angulares
+    "»": '"',
+    "‐": "-",  # hífen
+    "‑": "-",  # hífen sem quebra
+    "‒": "-",  # traço numérico
+    "–": "-",  # meia-risca
+    "—": "-",  # travessão
+    "―": "-",  # barra horizontal
+    "−": "-",  # sinal de menos
+}
+
+
+def allowed_chars(keep_digits=False):
+    """Conjunto de caracteres que sobrevivem à limpeza."""
+    chars = set(string.ascii_lowercase) | {" ", "\n"} | set(PUNCTUATION)
+    if keep_digits:
+        chars |= set(string.digits)
+    return chars
+
+
+def normalize_newlines(text):
+    """Converte quebras de linha do Windows (\\r\\n) e do Mac antigo (\\r) em \\n."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def strip_gutenberg_boilerplate(text):
+    """Passo 1 (Gutenberg): mantém só o livro, entre as linhas *** START OF e *** END OF.
+
+    As linhas de marcação também saem. Sem marcadores, o texto volta inteiro.
+    """
+    start = text.find(GUTENBERG_START)
+    if start != -1:
+        # o livro começa na linha seguinte à do marcador
+        line_end = text.find("\n", start)
+        text = text[line_end + 1:] if line_end != -1 else ""
+    end = text.find(GUTENBERG_END)
+    if end != -1:
+        text = text[:end]
+    return text
+
+
+def replace_end_of_text(text):
+    """Passo 1 (TinyStories): troca o separador <|endoftext|> por uma linha em branco."""
+    return text.replace(END_OF_TEXT, "\n\n")
+
+
+def truncate_at_boundary(text, max_chars):
+    """Passo 1 (TinyStories): corta em max_chars sem deixar uma história pela metade.
+
+    Recua até a última linha em branco antes do limite; se não houver nenhuma,
+    corta exatamente em max_chars.
+    """
+    if max_chars is None or len(text) <= max_chars:
+        return text
+    cut = text.rfind("\n\n", 0, max_chars)
+    return text[:cut] if cut > 0 else text[:max_chars]
+
+
+def normalize_unicode(text):
+    """Passo 2: aspas curvas → retas, travessões → hífen, remove acentos.
+
+    A decomposição NFKD separa cada letra acentuada em letra + acento
+    ("é" → "e" + "´") e expande formas de compatibilidade ("…" → "...");
+    depois descartamos os acentos (marcas combinantes).
+    """
+    for original, replacement in CHAR_REPLACEMENTS.items():
+        text = text.replace(original, replacement)
+    decomposed = unicodedata.normalize("NFKD", text)
+    without_accents = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    # tabs e outros espaços viram espaço comum; \n fica como está
+    return "".join(" " if ch.isspace() and ch != "\n" else ch for ch in without_accents)
+
+
+def filter_allowed_chars(text, keep_digits=False):
+    """Passo 4: remove o que não está no vocabulário permitido.
+
+    Devolve o texto filtrado e um Counter com quantas vezes cada caractere foi
+    descartado (usado nas estatísticas do passo 6).
+    """
+    allowed = allowed_chars(keep_digits)
+    kept = []
+    discarded = Counter()
+    for ch in text:
+        if ch in allowed:
+            kept.append(ch)
+        else:
+            discarded[ch] += 1
+    return "".join(kept), discarded
+
+
+def collapse_whitespace(text):
+    """Passo 5: junta espaços repetidos e limita a 2 quebras de linha seguidas.
+
+    Também tira espaços no começo e no fim de cada linha e do texto todo.
+    """
+    lines = [" ".join(line.split()) for line in text.split("\n")]
+    text = "\n".join(lines)
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    return text.strip("\n") + "\n"
+
+
+def clean_text(text, keep_digits=False):
+    """Passos 2 a 5 em ordem. Devolve (texto_limpo, Counter_de_descartados)."""
+    text = normalize_newlines(text)
+    text = normalize_unicode(text)
+    text = text.lower()
+    text, discarded = filter_allowed_chars(text, keep_digits)
+    text = collapse_whitespace(text)
+    return text, discarded
+
+
+def text_stats(text):
+    """Passo 6: tamanho, vocabulário e frequência de cada caractere."""
+    counts = Counter(text)
+    return {
+        "num_chars": len(text),
+        "vocab_size": len(counts),
+        "char_counts": counts,
+    }
