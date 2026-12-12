@@ -4,8 +4,8 @@ Uso (a partir da raiz do repositório):
     python -m scripts.train --data data/processed/names.txt --batch-size 1 --run-name dev-names-s1
     python -m scripts.train --hidden-size 512 --max-minutes 20 --run-name E04-h512-s1
 
-A pasta runs/<run-name>/ recebe config.json, log.csv, summary.json e, quando
-existirem charrnn/checkpoint.py e charrnn/sampling.py, best.npz e samples.txt.
+A pasta runs/<run-name>/ recebe config.json, log.csv, summary.json, best.npz e
+samples.txt.
 O formato de cada arquivo está em "Contratos para experimentos" no CLAUDE.md.
 
 Com --batch-size 1 o modelo é a SingleRNN; com lotes maiores, a BatchedRNN.
@@ -23,10 +23,11 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn import rnn
-from charrnn.batches import iterate_batches, train_val_split
+from charrnn.batches import EVAL_CHUNK, EVAL_STREAMS, iterate_batches, iterate_eval_chunks, train_val_split
+from charrnn.checkpoint import save_checkpoint
 from charrnn.optim import SGD, Adagrad, Adam, clip_gradients
-from charrnn.rnn import SingleRNN, count_params
+from charrnn.rnn import BatchedRNN, SingleRNN, count_params
+from charrnn.sampling import sample
 from charrnn.text import Vocabulary
 
 OPTIMIZERS = {"sgd": SGD, "adagrad": Adagrad, "adam": Adam}
@@ -35,6 +36,9 @@ DEFAULT_LEARNING_RATES = {"adagrad": 0.1, "adam": 0.002}
 
 LOG_COLUMNS = ("step", "elapsed_s", "chars_seen", "epoch", "train_loss", "val_loss", "chars_per_s")
 SAMPLE_LENGTH = 200
+
+# Avaliação: fixos, e não ligados a --batch-size e --seq-length, para que runs com lotes
+# e sequências diferentes (E05, E07) sejam medidos exatamente do mesmo jeito.
 
 
 # ---------------------------------------------------------------- argumentos
@@ -129,25 +133,12 @@ class ModelRunner:
     def backward(self, cache):
         return self.model.backward(cache)
 
-    def eval_forward(self, inputs, targets, hidden):
-        """Forward numa sequência só, (T,), com estado (H,): usado na validação."""
-        if self.unbatched:
-            loss, hidden, _ = self.model.forward(inputs, targets, hidden)
-            return loss, hidden
-        loss, hidden, _ = self.model.forward(inputs[np.newaxis], targets[np.newaxis], hidden[np.newaxis])
-        return loss, hidden[0]
-
 
 def make_model(vocab_size, hidden_size, batch_size, seed):
-    """SingleRNN com --batch-size 1; BatchedRNN (da Nicole) com lotes maiores."""
+    """SingleRNN com --batch-size 1; BatchedRNN com lotes maiores."""
     if batch_size == 1:
         return SingleRNN(vocab_size, hidden_size, seed=seed)
-    batched_class = getattr(rnn, "BatchedRNN", None)
-    if batched_class is None:
-        raise ValueError(
-            "a BatchedRNN ainda não existe em charrnn/rnn.py; use --batch-size 1 (SingleRNN)"
-        )
-    return batched_class(vocab_size, hidden_size, seed=seed)
+    return BatchedRNN(vocab_size, hidden_size, seed=seed)
 
 
 def make_optimizer(name, learning_rate):
@@ -157,24 +148,37 @@ def make_optimizer(name, learning_rate):
 # ---------------------------------------------------------------- avaliação
 
 
-def evaluate_loss(runner, val_data, eval_chars, seq_length):
-    """Perda média nos primeiros eval_chars alvos da validação.
+def make_evaluator(model):
+    """BatchedRNN que usa os MESMOS arrays de pesos do modelo treinado.
 
-    Percorre o trecho em sequências de seq_length levando o estado oculto adiante,
-    como no treino, e pondera cada sequência pelo número de caracteres.
+    O otimizador altera os pesos no lugar, então o avaliador sempre vê os pesos atuais.
+    Como SingleRNN e BatchedRNN fazem a mesma conta (tests/test_equivalence.py), a
+    validação é medida do mesmo jeito qualquer que seja a classe usada no treino.
+    """
+    evaluator = BatchedRNN(model.vocab_size, model.hidden_size)
+    evaluator.params = model.params
+    return evaluator
+
+
+def evaluate_loss(evaluator, val_data, eval_chars, streams=EVAL_STREAMS, chunk=EVAL_CHUNK):
+    """Perda média no começo da validação (até eval_chars alvos).
+
+    O trecho é dividido em até `streams` fluxos contíguos, avaliados em paralelo em
+    pedaços de `chunk` caracteres (iterate_eval_chunks), com o estado levado adiante
+    dentro de cada fluxo (C09), como nos lotes do treino (C04). Cada fluxo começa com
+    estado zero; ficam de fora menos de `streams` caracteres do fim do trecho.
     """
     segment = val_data[: eval_chars + 1]
     if len(segment) < 2:
         raise ValueError("validação curta demais para avaliar")
-    hidden = np.zeros(runner.model.hidden_size)  # uma sequência só, nas duas classes
+    hidden = None
     total_loss, total_chars = 0.0, 0
-    for start in range(0, len(segment) - 1, seq_length):
-        inputs = segment[start:start + seq_length]
-        targets = segment[start + 1:start + seq_length + 1]
-        inputs = inputs[: len(targets)]
-        loss, hidden = runner.eval_forward(inputs, targets, hidden)
-        total_loss += loss * len(targets)
-        total_chars += len(targets)
+    for inputs, targets in iterate_eval_chunks(segment, streams, chunk):
+        if hidden is None:
+            hidden = np.zeros((inputs.shape[0], evaluator.hidden_size))
+        loss, hidden, _ = evaluator.forward(inputs, targets, hidden)
+        total_loss += loss * targets.size
+        total_chars += targets.size
     return total_loss / total_chars
 
 
@@ -247,26 +251,16 @@ def format_log_value(value):
     return str(value)
 
 
-# ---------------------------------------------------------------- ganchos da Nicole
+# ---------------------------------------------------------------- checkpoint e amostras
 
 
 def make_checkpoint_hook(run_dir, model, vocab, config):
-    """Salva best.npz com charrnn.checkpoint.save_checkpoint, se o módulo já existir."""
-    try:
-        from charrnn.checkpoint import save_checkpoint
-    except ImportError:
-        print("Aviso: charrnn/checkpoint.py ainda não existe; best.npz não será salvo.")
-        return None
+    """Função sem argumentos que salva os pesos atuais em best.npz."""
     return lambda: save_checkpoint(Path(run_dir) / "best.npz", model.params, vocab, config)
 
 
 def make_sample_hook(model, vocab, seed):
-    """Gera uma amostra com charrnn.sampling.sample, se o módulo já existir."""
-    try:
-        from charrnn.sampling import sample
-    except ImportError:
-        print("Aviso: charrnn/sampling.py ainda não existe; samples.txt não será escrito.")
-        return None
+    """Função que gera a amostra do passo `step`, com uma seed diferente a cada passo."""
     return lambda step: sample(model, vocab, SAMPLE_LENGTH, temperature=1.0, seed=seed + step)
 
 
@@ -294,8 +288,10 @@ class TrainState:
 
 
 def train_loop(runner, optimizer, train_data, val_data, args, writer,
-               save_best=None, make_sample=None, clock=time.perf_counter):
+               save_best=None, make_sample=None, clock=time.perf_counter, evaluator=None):
     """Treina até o limite de tempo, de passos, divergir ou Ctrl+C; devolve o summary."""
+    if evaluator is None:
+        evaluator = make_evaluator(runner.model)
     state = TrainState()
     start = clock()
     max_seconds = args.max_minutes * 60 if args.max_minutes is not None else math.inf
@@ -303,7 +299,7 @@ def train_loop(runner, optimizer, train_data, val_data, args, writer,
 
     def log_evaluation(train_loss):
         """Mede a validação, escreve uma linha no log e guarda o melhor modelo."""
-        val_loss = evaluate_loss(runner, val_data, args.eval_chars, args.seq_length)
+        val_loss = evaluate_loss(evaluator, val_data, args.eval_chars)
         elapsed = clock() - start
         row = {
             "step": state.step,
