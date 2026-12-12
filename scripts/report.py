@@ -143,6 +143,10 @@ def format_count(value):
     return format_significant(value)
 
 
+# chaves que são contagens: sempre em k/M, para os runs de uma tabela ficarem no mesmo formato
+COUNT_KEYS = {"num_params", "num_train_chars", "num_val_chars", "train_chars", "eval_chars"}
+
+
 def format_config_value(config, key):
     """Valor de uma chave do config.json pronto para a tabela."""
     if key not in config:
@@ -153,7 +157,7 @@ def format_config_value(config, key):
     if isinstance(value, bool):
         return "sim" if value else "não"
     if isinstance(value, int):
-        return format_count(value) if abs(value) >= 10_000 else str(value)
+        return format_count(value) if key in COUNT_KEYS or abs(value) >= 10_000 else str(value)
     if isinstance(value, float):
         return f"{value:g}".replace(".", ",")
     if isinstance(value, str):

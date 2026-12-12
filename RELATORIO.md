@@ -8,15 +8,20 @@ Métrica principal: bits por caractere na validação (`bpc = perda / ln 2`).
 
 ### Gradcheck por parâmetro
 
-Erro relativo entre o gradiente analítico e o numérico, em cada parâmetro, nas duas classes (critério: < 1e-5).
+Erro relativo $\lVert a - n \rVert / (\lVert a \rVert + \lVert n \rVert)$ entre o gradiente analítico $a$ (backward) e o numérico $n$ (diferença centrada com $\varepsilon = 10^{-5}$), em cada parâmetro, nas duas classes (critério: < 1e-5; C13). Cada célula é o **pior** caso entre os testes de `tests/test_gradcheck.py`:
+
+- `SingleRNN`: V = 5, H = 4, T = 7, com `h_prev` diferente de zero e caracteres repetidos, mais três seeds com V = 6, H = 5, T = 8;
+- `BatchedRNN`: B = 3, V = 5, H = 4, T = 5, com o mesmo caractere em várias linhas e passos (o caso que exige `np.add.at`), mais B = 1, 2 e 6 com V = 6, H = 5, T = 7.
 
 | Parâmetro | `SingleRNN` | `BatchedRNN` |
 |---|---|---|
-| `W_xh` | (a preencher) | (a preencher) |
-| `W_hh` | (a preencher) | (a preencher) |
-| `W_hy` | (a preencher) | (a preencher) |
-| `b_h` | (a preencher) | (a preencher) |
-| `b_y` | (a preencher) | (a preencher) |
+| `W_xh` | 7,6e-11 | 3,1e-10 |
+| `W_hh` | 9,5e-11 | 2,6e-10 |
+| `W_hy` | 6,6e-11 | 2,5e-10 |
+| `b_h` | 1,3e-10 | 2,3e-10 |
+| `b_y` | 8,3e-11 | 1,2e-10 |
+
+Todos ficam pelo menos 4 ordens de grandeza abaixo do critério. O erro que sobra é o da diferença finita: $O(\varepsilon^2)$ do truncamento mais o arredondamento da perda dividido por $2\varepsilon$. Medido **componente a componente** ($|a_i - n_i| / (|a_i| + |n_i|)$), o pior caso é 2,2e-8 na `SingleRNN` e 7,5e-8 na `BatchedRNN`, sempre em componentes de gradiente muito pequeno, onde o arredondamento pesa mais; a maior diferença absoluta é 1,0e-10. Os testes também mostram que o gradcheck pega erros de verdade: um gradiente de `W_hh` transposto dá erro relativo de 0,46, e acumular `W_xh` com `+=` em vez de `np.add.at` dá 0,34 (`TestGradcheckCatchesBugs`).
 
 ### Equivalência Single × Batched
 
@@ -60,9 +65,105 @@ python -m scripts.train --data <arquivo> --batch-size 1 --hidden-size 64 --seq-l
 
 O modelo decora o treino (perda 0). A validação aqui não mede generalização: os 36 caracteres (` brown fox jumps over the lazy dog.` e a quebra de linha) são um trecho do próprio texto de treino. Quase toda a sua perda vem dos 4 primeiros caracteres, previstos com estado zero no meio da frase. Depois deles a perda é ≈ 0, e a pequena subida ao longo do treino vem de o modelo ficar mais confiante nesse começo sem contexto. O exemplo de overfitting (C15) fica para os runs reais. O teste `tests.test_train.TestMain.test_memorizes_a_tiny_text` exige perda de treino < 0,01 em 1000 passos.
 
+### Nomes plausíveis no names.txt (critério da fase 4)
+
+**A ordem do arquivo.** O `names.txt` não está embaralhado: os nomes vêm do mais frequente para o mais raro (`emma`, `olivia`, `ava`…) e, dentro de cada faixa de frequência, em ordem alfabética. São 1.285 quebras da ordem alfabética, uma por faixa. A validação é a cauda fixa de 10% (C03): 3.215 nomes, todos das faixas mais raras. A última faixa sozinha tem 1.925 nomes, de `aabir` a `zzyzx`. Medido à parte com um modelo de bigramas (suavização add-1) treinado no treino:
+
+| Validação | Perda do bigrama (nats) |
+|---|---|
+| cauda fixa (a do projeto) | 2,577 |
+| 10% sorteados (seed 1), mesmo tamanho | 2,454 |
+
+Os nomes da cauda são ~0,12 nat mais difíceis que uma amostra sorteada. Fora isso, a cauda não é estranha: comprimento médio de 6,10 caracteres (6,13 no treino) e as 26 iniciais presentes. **Conclusão:** a divisão fica como está, porque o contrato pede a mesma validação contígua em todos os runs e o names.txt só serve ao desenvolvimento. A perda de validação no names deve ser lida como pessimista (nomes raros), e o critério da fase 4 é o das amostras. No TinyStories, que não é ordenado, o problema não deve existir (não foi medido).
+
+**Lote 1 sente a ordem.** Com a `SingleRNN` (`--batch-size 1`), o modelo percorre o arquivo em ordem: nomes comuns no começo de cada passada, raros no fim. A validação acompanha a posição na passada. No run `dev-names-s1` (H = 128, Adam 0,002, 5 min, 47 passadas), da 3ª passada em diante:
+
+| Posição na passada | Validação média (nats) | Treino médio (nats) |
+|---|---|---|
+| 0–10% (nomes comuns) | 2,465 | 2,266 |
+| 50–60% | 2,538 | 2,154 |
+| 80–90% (nomes raros, perto da validação) | 2,301 | 2,277 |
+
+A validação melhora quando o modelo acabou de ver nomes parecidos com os dela e piora quando está longe dos nomes raros. Com lotes (B = 32, C04), cada linha cobre 1/32 do arquivo, então todo passo mistura nomes comuns e raros, e o efeito some: nos runs do T01, a validação não depende da posição na passada. Na mesma H = 128, a validação inteira (`evaluate.py`) é de 2,076 nats (2,995 bpc) no `dev-names-s1` e de 1,834 nats (2,646 bpc) no `T01-h128-s1`. Essa diferença não isola o efeito da ordem: entre os dois runs também mudam o ruído do gradiente (lote 1 × 32, com o mesmo Adam 0,002), os caracteres vistos até o melhor ponto (1,2 milhão × 10,6 milhões) e o `--eval-every` (500 × 100), que afeta a escolha do melhor checkpoint.
+
+**Amostras.** Do `T01-h64-s1`, o run de menor perda (1,762 nats, 2,541 bpc), com `python -m scripts.generate runs/T01-h64-s1 --temperature 0.5 1.0 1.5 --length 120`, quebras de linha trocadas por espaço:
+
+| τ | Amostra |
+|---|---|
+| 0,5 | rohiann saylen selen seylan silena selianda sellania sellis seneth sesa sena shara sharee shadem sharin shaiya shara |
+| 1,0 | ruby brin khardell collyse chylani cemedgra cerrande ceiston agrice colite costyn cnedsa coli codie corrie cyle ctefen |
+| 1,5 | qxez nohe sleven sihnaiysea symanieo sibise timparki vecrutha toukamiuaheah uspsoltan lalen lajean leison lezab liraekle |
+
+Os nomes são plausíveis: pronunciáveis, com finais típicos (`-a`, `-ie`, `-ton`, `-ell`). A τ = 0,5, nomes seguidos começam com as mesmas letras (`sel…`, `sha…`). O modelo aprendeu a ordem alfabética do arquivo, porque o estado oculto passa de um nome para o seguinte (C09). Medido em 20 mil caracteres gerados por temperatura (seed 1):
+
+| Run | τ | Nomes | Já existem no names.txt | Distintos | Comprimento médio |
+|---|---|---|---|---|---|
+| `T01-h64-s1` | 0,5 | 2.929 | 43% | 63% | 5,8 |
+| `T01-h64-s1` | 1,0 | 2.817 | 16% | 98% | 6,1 |
+| `T01-h64-s1` | 1,5 | 2.586 | 6% | 100% | 6,7 |
+| `T01-h128-s1` | 1,0 | 2.885 | 20% | 97% | 5,9 |
+| `dev-names-s1` (lote 1) | 1,0 | 2.739 | 10% | 99% | 6,3 |
+
+Com τ = 1, a maior parte é nome novo; o comprimento médio fica perto dos 6,1 do arquivo. Critério da fase 4 cumprido. A pasta de cada run tem os cinco arquivos do contrato; os `best.npz` ficam fora do git.
+
+### Temperaturas visivelmente diferentes (critério da fase 5)
+
+No names.txt, a tabela da seção anterior já mostra a diferença: a τ = 0,5 o modelo repete nomes conhecidos (43% já existem, só 63% distintos); a τ = 1,5 quase tudo é novo e os nomes ficam mais longos e menos pronunciáveis (`qxez`, `toukamiuaheah`).
+
+No Alice, o run `dev-alice-s1` usou H = 256, lote 16, Adam 0,002 e 10 min (V = 65, com maiúsculas):
+
+```bash
+python -m scripts.train --data data/processed/alice.txt --hidden-size 256 --batch-size 16 --eval-every 100 --sample-every 500 --max-minutes 10 --run-name dev-alice-s1
+python -m scripts.generate runs/dev-alice-s1 --prime "Alice" --temperature 0.5 1.0 1.5 --length 300
+```
+
+Trechos de cada amostra (as amostras completas têm 300 caracteres, seed 1):
+
+| τ | Amostra (começa depois do prime `Alice`) |
+|---|---|
+| 0,5 | `was it had not a greation, and then the sack, whing the Mouse was something to the jury sook it was and a lorg and a minute of the was and I dan't a time with out of the same a tine was, wore said to herself, "you had to dien the forto to day` |
+| 1,0 | `was it lats remark!" / aug, "y she was angress, and began, ciclise sould, bank winl was gor ie mariog, but It last!" / "I the March hourefse-"` |
+| 1,5 | `wat just / rell"? / "Ahikeshing what'sl oicklr went sook behtned / rould!'s / exil!" spididlas din" 'Sh of") tion!` |
+
+(`/` = quebra de linha.) A τ = 0,5 o texto é quase todo de palavras do livro (`Mouse`, `jury`, `said to herself`, `March Hare`, `Duchess`), com frases que se repetem. A τ = 1,0 aparecem diálogos com aspas e pontuação no lugar certo, mas muitas palavras inventadas. A τ = 1,5 a pontuação vira ruído (`'s`, `")`) e as palavras se desfazem. Critério da fase 5 cumprido nos dois textos.
+
+O run também é um exemplo real de overfitting (C15). O Alice tem só 129 mil caracteres de treino, e o run fez 787 passadas por eles:
+
+| Passo | Passadas | Treino (nats) | Validação (nats) |
+|---|---|---|---|
+| 500 | 3,1 | 2,001 | 2,040 |
+| 3.500 | 21,7 | 1,376 | **1,749** |
+| 10.000 | 62 | 1,136 | 1,827 |
+| 60.000 | 372 | 0,950 | 1,929 |
+| 127.014 | 787 | 1,004 | 1,806 |
+
+Até uns 60 mil passos, o treino cai e a validação sobe, o padrão do overfitting. Na segunda metade a tendência se inverte: o treino volta a subir (média de 0,94 nats entre os passos 60 mil e 70 mil, 1,03 entre 120 mil e 127 mil) e a validação melhora um pouco (1,92 → 1,82), sem voltar ao mínimo. O melhor checkpoint é o do passo 3.500, aos 16 s. A validação inteira com `evaluate.py --fold-case` dá 2,523 bpc com caixa e 2,472 bpc ignorando a caixa: 0,05 bpc da perda vem de errar entre maiúscula e minúscula.
+
+### `report.py` num experimento de teste (T01)
+
+Dois runs reais no names.txt (H = 64 e 128, lote 32, avaliação a cada 100 passos, 3 min cada), avaliados com `evaluate.py --fold-case` e resumidos com `python -m scripts.report T01`. A tabela e as duas curvas estão em [relatorio/T01.md](relatorio/T01.md).
+
+| Run | bpc (validação inteira) | Passadas | Caracteres/s | Melhor passo |
+|---|---|---|---|---|
+| `T01-h64-s1` | 2,541 | 631 | 775 mil | 81.010 (o último) |
+| `T01-h128-s1` | 2,646 | 375 | 456 mil | 6.600 |
+
+O H = 128 vence nos primeiros passos, mas depois de uns 6.600 passos a validação para de melhorar (platô em ~1,86–1,87 nats, com o mínimo de 1,834 numa série ruidosa) enquanto o treino segue caindo (1,67 → 1,56): começo de overfitting. O H = 64 ainda melhorava quando o tempo acabou. Com 205 mil caracteres de treino, o modelo menor ganha no mesmo orçamento. Com o TinyStories inteiro (~17 milhões de caracteres), o E04 dirá se o modelo maior passa à frente. Os dois runs foram treinados em commits diferentes (o `report.py` avisa isso); nada do caminho de treino mudou entre eles (entraram o `generate.py`, o `evaluate.py` e a `load_model` do `charrnn/checkpoint.py`); refazer os dois treinos no commit atual (até o passo 6.600 do `T01-h128-s1` e 3.500 do `dev-alice-s1`) deu um `log.csv` idêntico.
+
 ### Testes passando
 
-Saída de `python -m unittest discover -s tests -v` e de `python -m scripts.check_refs`: (a preencher).
+Em 12/12/2026, sobre a `main` com o `generate.py` e o `evaluate.py`:
+
+```
+$ python -m unittest discover -s tests
+Ran 245 tests in 4.401s
+
+OK
+$ python -m scripts.check_refs
+OK: 17 conceitos, todos com marcador e seção
+```
+
+Com o `benchmark.py` (8 testes) são 253. Esta seção deve ser atualizada com a contagem final quando o projeto fechar.
 
 ## 2. Experimentos
 
