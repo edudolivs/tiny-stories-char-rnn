@@ -4,3 +4,6 @@ data/
 __pycache__/
 *.pyc
 .venv/
+
+# checkpoints dos runs: grandes e recriáveis; o resto da pasta do run vai para o git
+runs/**/*.npz
