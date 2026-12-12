@@ -85,7 +85,7 @@ No projeto, a validação é a **cauda fixa** do texto: os últimos 10%, num blo
 
 $$N_{val} = \operatorname{round}(f \cdot N), \qquad \text{treino} = x_{0} \dots x_{N - N_{val} - 1}, \qquad \text{validação} = x_{N - N_{val}} \dots x_{N-1}$$
 
-As duas partes juntas são o texto inteiro, sem repetir nem perder caracteres. O arredondamento evita surpresas de ponto flutuante: $0{,}29 \times 100$ dá $28{,}999\ldots$ no computador, e `int` daria 28 em vez de 29. (O `round` do Python arredonda empates para o par: com $N = 25$, $\operatorname{round}(2{,}5) = 2$.)
+As duas partes juntas são o texto inteiro, sem repetir nem perder caracteres. O arredondamento evita surpresas de ponto flutuante: $0{,}29 \times 100$ dá $28{,}999\ldots$ no computador, e `int` daria 28 em vez de 29. (O `round` do Python arredonda empates para o par: com $f = 0{,}1$ e $N = 25$, $\operatorname{round}(2{,}5) = 2$.)
 
 **Exemplo numérico.** Com o texto `"once upon a time there was a cat."` ($N = 33$) e $f = 0{,}1$: $N_{val} = \operatorname{round}(3{,}3) = 3$. O treino são os 30 primeiros caracteres, `"once upon a time there was a c"`, e a validação é `"at."`.
 
@@ -168,7 +168,7 @@ $$h_t = \tanh\!\left(x_t W_{xh} + h_{t-1} W_{hh} + b_h\right) \qquad\qquad z_t =
 | $b_h$, $b_y$ | $(H,)$, $(V,)$ | vieses |
 | $z_t$ | $(V,)$ | logits do caractere $t+1$ |
 
-Como $x_t$ é one-hot, $x_t W_{xh}$ é só a linha de $W_{xh}$ do caractere, e o código escreve `W_xh[char_idx]`. Com $V = 37$ e $H = 128$, são $37 \cdot 128 + 128 \cdot 128 + 128 \cdot 37 + 128 + 37 = 26.021$ parâmetros, e quase dois terços deles (16.384, 63%) estão em $W_{hh}$.
+Como $x_t$ é one-hot, $x_t W_{xh}$ é só a linha de $W_{xh}$ do caractere, e o código escreve `W_xh[char_idx]`. Com $V = 37$ e $H = 128$, são $37 \cdot 128 + 128 \cdot 128 + 128 \cdot 37 + 128 + 37 = 26.021$ parâmetros, e cerca de 63% deles (16.384) estão em $W_{hh}$.
 
 A tanh espreme cada componente para o intervalo $(-1, 1)$. Sem ela, $h_t$ seria uma função linear de todo o passado e poderia crescer sem limite a cada passo; com ela, o estado fica limitado e a rede consegue representar relações não lineares. Perto de 0 a tanh é quase a identidade ($\tanh a \approx a$), e para $|a|$ grande ela satura em $\pm 1$.
 
@@ -310,7 +310,7 @@ Forward: $h_1 = \tanh(0{,}5) = 0{,}462$, $h_2 = \tanh(-0{,}5 + 0{,}9 \cdot 0{,}4
 
 Backward, com $T = 2$:
 
-| passo | $\delta z_t = (p_t - y_t)/2$ | $\delta z_t W_{hy}^{\top}$ | vindo de $t+1$: $\delta a_{t+1} \cdot 0{,}9$ | $\partial L/\partial h_t$ | $\delta a_t = \frac{\partial L}{\partial h_t}(1 - h_t^2)$ |
+| passo | $\delta z_t = (p_t - \mathbf{1}_{y_t})/2$ | $\delta z_t W_{hy}^{\top}$ | vindo de $t+1$: $\delta a_{t+1} \cdot 0{,}9$ | $\partial L/\partial h_t$ | $\delta a_t = \frac{\partial L}{\partial h_t}(1 - h_t^2)$ |
 |---|---|---|---|---|---|
 | 2 | $[-0{,}271;\ 0{,}271]$ | $-0{,}542$ | 0 | $-0{,}542$ | $-0{,}538$ |
 | 1 | $[0{,}358;\ -0{,}358]$ | $0{,}716$ | $-0{,}484$ | $0{,}232$ | $0{,}182$ |
@@ -345,7 +345,7 @@ $$h^{(k+1)}_0 = h^{(k)}_T, \qquad \frac{\partial L^{(k+1)}}{\partial h^{(k)}_T} 
 
 O estado entra no lote seguinte como uma constante: o lote $k$ já teve seus pesos atualizados, e o gradiente da perda do lote $k+1$ não volta para ele. Então:
 
-- **memória no forward:** vai até o começo do fluxo (até $L$ caracteres por passada, C04; o estado volta a zero a cada passada); um caractere de 300 posições atrás ainda pode influenciar $h$;
+- **memória no forward:** vai até o começo do fluxo (até $L$ caracteres por passada, C04); um caractere de 300 posições atrás ainda pode influenciar $h$;
 - **aprendizado de dependências:** só até $T$ passos; o modelo não recebe sinal para aprender a guardar algo por mais de $T$ caracteres de propósito, só aproveita o que já guarda por acaso.
 
 No começo de cada passada o estado volta a zero: a linha $b$ recomeça no início do fluxo $b$, que não continua o fim dele (C04).
@@ -357,7 +357,7 @@ No começo de cada passada o estado volta a zero: a linha $b$ recomeça no iníc
 | levado adiante | 0,0000 | 0,0003 |
 | zerado a cada lote | 0,0750 | 0,0158 |
 
-(perda de treino final, em nats: a média dos últimos 500 passos, a coluna `train_loss` do log). Com $T = 5$ e o estado zerado, cada sequência começa sem contexto: depois de `"the "`, o modelo não sabe se é o primeiro `the` (seguido de `quick`) ou o segundo (seguido de `lazy`), e a perda não chega a zero. Levando o estado, o contexto anterior resolve a dúvida, e o texto é decorado. Com $T$ maior o efeito diminui, porque menos caracteres ficam perto do começo de uma sequência.
+(perda de treino final, em nats: a média dos últimos 200 passos, que é a coluna `train_loss` do log com avaliação a cada 200 passos). Com $T = 5$ e o estado zerado, cada sequência começa sem contexto: depois de `"the "`, o modelo não sabe se é o primeiro `the` (seguido de `quick`) ou o segundo (seguido de `lazy`), e a perda não chega a zero. Levando o estado, o contexto anterior resolve a dúvida, e o texto é decorado. Com $T$ maior o efeito diminui, porque menos caracteres ficam perto do começo de uma sequência.
 
 **Armadilhas comuns.**
 - Zerar o estado a cada lote: o treino funciona, mas cada sequência começa sem memória, e o modelo aprende só o que cabe em $T$ caracteres (tabela acima).
@@ -366,7 +366,7 @@ No começo de cada passada o estado volta a zero: a linha $b$ recomeça no iníc
 - Avaliar sem levar o estado: a validação também corre em pedaços (de 100 caracteres, em até 32 fluxos paralelos), e cada pedaço começa com o estado do anterior no mesmo fluxo. Zerar entre pedaços daria uma perda de validação pior que a real, e incomparável com o treino.
 - $T$ grande demais: o gradiente volta mais passos e pode explodir ou sumir (C10); cada passo custa mais memória e tempo. O E05 compara $T$ = 25, 50 e 100.
 
-**Onde no código:** `scripts/train.py` → `train_loop` (procure por `[C09]`): o estado volta a zero no começo de cada passada e `hidden = last_hidden` leva o estado de um lote para o seguinte. `evaluate_loss` faz o mesmo na validação, em até 32 fluxos contíguos (`iterate_eval_chunks`) avaliados em paralelo em pedaços de 100 caracteres (como os lotes do treino, C04), cada um começando com o estado zerado.
+**Onde no código:** `scripts/train.py` → `train_loop` (procure por `[C09]`): o estado volta a zero no começo de cada passada e `hidden = last_hidden` leva o estado de um lote para o seguinte. `evaluate_loss` faz o mesmo na validação, em até 32 fluxos contíguos (`iterate_eval_chunks`) avaliados em paralelo em pedaços de 100 caracteres (como os lotes do treino, C04), cada fluxo começando com o estado zerado.
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10; Williams e Peng, *An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories* (1990), a origem do BPTT truncado; o gist `min-char-rnn.py` de Karpathy, que leva `hprev` de uma sequência para a seguinte e o zera ao voltar ao início do texto.
 
@@ -465,7 +465,7 @@ Comparação de três escalas para $V = 37$, $H = 128$, rodando 500 caracteres a
 | Inicialização dos pesos | perda inicial | desvio de $h$ | $\lvert h \rvert > 0{,}99$ | raio de $W_{hh}$ |
 |---|---|---|---|---|
 | $0{,}01 \cdot \mathcal{N}(0, 1)$, como em `min-char-rnn.py` | 3,611 | 0,010 | 0% | ≈ 0,11 |
-| Glorot uniforme (nossa) | 3,662 | 0,264 | 0% | ≈ 1,02 |
+| Glorot uniforme (nossa) | 3,662 | 0,264 | 0% | ≈ 1,03 |
 | $\mathcal{N}(0, 1)$ | 22,9 | 0,963 | 81% | ≈ 11 |
 
 Com $0{,}01$, a perda inicial é $\ln 37 = 3{,}611$ quase exata, mas o estado é minúsculo e $W_{hh}$ encolhe o passado ~9 vezes a cada passo. Com $\mathcal{N}(0, 1)$, a tanh satura e a rede começa muito confiante e errada. Glorot fica no meio: estado com desvio ≈ 0,26, nada saturado.
@@ -614,7 +614,9 @@ entre as avaliações feitas a cada `eval_every` passos. Isso é a ideia da para
 | 800 | 0,000 | 0,240 |
 | 1500 | 0,000 | 0,247 |
 
-A coluna de treino é a `train_loss` do log, a média dos passos desde a linha anterior: o 0,190 do passo 200 inclui os primeiros passos, de perda alta. O modelo decora o treino por volta do passo 100 (com avaliação a cada 50 passos, a perda de treino média dos passos 51–100 já é 0,011), e a validação piora a partir daí: o melhor checkpoint desta tabela é o do passo 200, com 0,229 nats (0,330 bpc); avaliando a cada 50 passos, seria o do passo 100, com 0,225 nats. É a armadilha da coluna `train_loss` descrita abaixo. Aqui a validação é só o fim do mesmo texto repetido, por isso fica tão baixa; num texto de verdade a lacuna é maior. Com o TinyStories inteiro (~17 milhões de caracteres de treino) e ~35 passadas pelo treino em 2 h (Configuração base), o overfitting deve ser pequeno; com `--train-chars` pequeno no E03, ele deve aparecer.
+A coluna de treino é a `train_loss` do log, a média dos passos desde a linha anterior: o 0,190 do passo 200 inclui os primeiros passos, de perda alta (é a armadilha da coluna `train_loss` descrita abaixo).
+
+O modelo decora o treino por volta do passo 100 (com avaliação a cada 50 passos, a perda de treino média dos passos 51–100 já é 0,011), e a validação piora a partir daí: o melhor checkpoint desta tabela é o do passo 200, com 0,229 nats (0,330 bpc); avaliando a cada 50 passos, seria o do passo 100, com 0,225 nats (armadilha "Avaliar com pouca frequência", abaixo). Aqui a validação é só o fim do mesmo texto repetido, por isso fica tão baixa; num texto de verdade a lacuna é maior. Com o TinyStories inteiro (~17 milhões de caracteres de treino) e ~35 passadas pelo treino em 2 h (Configuração base), o overfitting deve ser pequeno; com `--train-chars` pequeno no E03, ele deve aparecer.
 
 **Armadilhas comuns.**
 - Escolher o modelo pela perda de treino: ela quase sempre continua caindo e premia o modelo que mais decorou.
