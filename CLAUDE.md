@@ -275,9 +275,12 @@ Fluxo de git: uma branch por tarefa (`eduardo/batches`, `nicole/optim` etc.) e P
 
 ## Referências citadas no CONCEITOS.md
 
-- Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015) e o gist `min-char-rnn.py` — C01, C05, C16
-- Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10 — C05, C08, C09, C10
-- Pascanu, Mikolov e Bengio, *On the difficulty of training recurrent neural networks* (2013) — C10, C11
-- Glorot e Bengio (2010) — C12
+- Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015) e o gist `min-char-rnn.py` — C01, C02, C04, C05, C07, C08, C09, C11, C16
+- Goodfellow, Bengio e Courville, *Deep Learning*: seção 3.13 (C07); 4.1 (C06); 5.2 (C15); 5.3 (C03); 6.2.2.3 (C02, C06, C07); 7.8 (C15); 8.1.3 (C17); 8.4 (C12); 10.1 e 10.2, equações 10.8 a 10.11 (C05); 10.2.2 (C08); 10.7 (C10); 11.5 (C13); cap. 10 em geral (C02, C04, C09)
+- Williams e Peng, *An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories* (1990) — C09
+- Pascanu, Mikolov e Bengio, *On the difficulty of training recurrent neural networks* (2013) — C10 (seções 2 e 3), C11 (seção 3.2)
+- Glorot e Bengio, *Understanding the difficulty of training deep feedforward neural networks* (2010), seção 4.2.1 e equação 16 — C12
 - Duchi, Hazan e Singer, Adagrad (2011); Kingma e Ba, Adam (2014) — C14
-- Stanford CS231n, notas sobre checagem de gradiente — C13
+- Stanford CS231n, notas *Neural Networks Part 3* ("Gradient checks") — C13
+- Hinton, Vinyals e Dean, *Distilling the Knowledge in a Neural Network* (2015), seção 2 — C16
+- Documentação do NumPy, `numpy.ufunc.at` — C17
