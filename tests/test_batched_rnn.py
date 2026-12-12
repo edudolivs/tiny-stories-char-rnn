@@ -70,6 +70,13 @@ class TestForward(unittest.TestCase):
         h_last += 1.0  # h_last é uma cópia: mexer nele não muda o cache nem h_prev
         np.testing.assert_array_equal(h_prev, np.full((3, 6), 0.1))
 
+    def test_h_prev_must_have_one_row_per_sequence(self):
+        model = BatchedRNN(9, 6, seed=1)
+        inputs, targets = random_batch(9, 3, 5, seed=4)
+        for shape in ((6,), (1, 6), (3, 5)):
+            with self.subTest(shape=shape), self.assertRaises(ValueError):
+                model.forward(inputs, targets, np.zeros(shape))
+
 
 class TestStep(unittest.TestCase):
     def test_step_by_step_reproduces_forward(self):
