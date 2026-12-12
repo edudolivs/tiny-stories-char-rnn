@@ -1,4 +1,4 @@
-"""RNN simples (vanilla): inicialização dos pesos e a versão sem lotes, `SingleRNN`.
+"""RNN simples (vanilla): inicialização dos pesos, a versão sem lotes (`SingleRNN`) e a com lotes (`BatchedRNN`).
 
 Convenção de vetores-linha (ver "Contratos entre módulos" no CLAUDE.md):
 
@@ -111,3 +111,94 @@ class SingleRNN:
             dh_from_next = dpre_activation @ p["W_hh"].T
 
         return grads
+
+
+class BatchedRNN:
+    """RNN com lotes: B sequências independentes processadas juntas, a versão rápida.
+
+    `inputs` e `targets` são índices inteiros com forma (B, T); o estado oculto tem forma (B, H).
+    As contas são as da `SingleRNN`, com uma linha por sequência do lote: com B = 1 e os
+    mesmos pesos (mesma seed), as duas dão a mesma perda e os mesmos gradientes.
+    """
+
+    def __init__(self, vocab_size, hidden_size, seed=1):
+        self.vocab_size = vocab_size
+        self.hidden_size = hidden_size
+        rng = np.random.default_rng(seed)
+        self.params = init_params(vocab_size, hidden_size, rng)
+
+    def step(self, char_idx, h):
+        """Um passo da recorrência para o lote: índices (B,) e h (B, H) → logits (B, V) e h (B, H).
+
+        Também aceita um caractere só (índice escalar e h (H,)), como a `SingleRNN.step`:
+        é assim que a amostragem usa as duas classes.
+        """
+        p = self.params
+        # [C17] W_xh[char_idx] com char_idx (B,) pega uma linha por sequência: (B, H), o mesmo que one_hot (B, V) @ W_xh
+        h_next = np.tanh(p["W_xh"][char_idx] + h @ p["W_hh"] + p["b_h"])
+        logits = h_next @ p["W_hy"] + p["b_y"]
+        return logits, h_next
+
+    def forward(self, inputs, targets, h_prev):
+        """Roda o lote inteiro. Devolve (perda média sobre os B·T caracteres, h_last (B, H), cache)."""
+        inputs = np.asarray(inputs)
+        batch_size, seq_length = inputs.shape
+        # hidden_states[:, t] é o estado *antes* do passo t; hidden_states[:, 0] = h_prev
+        hidden_states = np.empty((batch_size, seq_length + 1, self.hidden_size))
+        hidden_states[:, 0] = h_prev
+        for t in range(seq_length):
+            # [C17] Um passo de tempo para as B sequências de uma vez: (B, H) @ (H, H) no lugar de B produtos (H,) @ (H, H)
+            _, hidden_states[:, t + 1] = self.step(inputs[:, t], hidden_states[:, t])
+
+        # a camada de saída não depende do passo anterior: um produto só para todos os passos
+        logits = hidden_states[:, 1:] @ self.params["W_hy"] + self.params["b_y"]  # (B, T, V)
+        probs = softmax(logits)
+        loss = cross_entropy(probs, targets)  # média sobre B·T caracteres
+        cache = {
+            "inputs": inputs,
+            "targets": np.asarray(targets),
+            "hidden_states": hidden_states,  # (B, T + 1, H)
+            "probs": probs,
+        }
+        return loss, hidden_states[:, -1].copy(), cache
+
+    def backward(self, cache):
+        """BPTT para o lote: gradientes da perda média (mesmas chaves e formas que os parâmetros).
+
+        As contas são as da `SingleRNN.backward` (C08), com uma linha por sequência.
+        Não faz clipping; isso é tarefa do otimizador (C11).
+        """
+        p = self.params
+        inputs = cache["inputs"]
+        hidden_states = cache["hidden_states"]
+        batch_size, seq_length = inputs.shape
+        hidden_size = self.hidden_size
+        outputs = hidden_states[:, 1:]  # h_t, (B, T, H)
+        previous = hidden_states[:, :-1]  # h_{t-1}, (B, T, H)
+
+        # (B, T, V), já dividido por N = B·T porque a perda é a média
+        dlogits = cross_entropy_grad_logits(cache["probs"], cache["targets"])
+
+        grads = {}
+        # [C17] Somar sobre o lote e o tempo é um produto de matrizes com as B·T linhas empilhadas: (H, B·T) @ (B·T, V)
+        grads["W_hy"] = outputs.reshape(-1, hidden_size).T @ dlogits.reshape(-1, self.vocab_size)
+        grads["b_y"] = dlogits.sum(axis=(0, 1))
+
+        # parcela do gradiente de h_t que vem da previsão do próprio passo t, para todos os passos
+        dh_from_output = dlogits @ p["W_hy"].T  # (B, T, H)
+        dpre_activations = np.empty_like(outputs)  # δa_t de cada passo, (B, T, H)
+        dh_from_next = np.zeros((batch_size, hidden_size))
+        for t in reversed(range(seq_length)):
+            dh = dh_from_output[:, t] + dh_from_next
+            dpre_activations[:, t] = dh * (1.0 - outputs[:, t] ** 2)
+            # [C10] Cada passo para trás multiplica o gradiente por diag(1 - h²) W_hh^T: T passos podem encolhê-lo ou explodi-lo
+            dh_from_next = dpre_activations[:, t] @ p["W_hh"].T
+
+        flat_dpre = dpre_activations.reshape(-1, hidden_size)  # (B·T, H)
+        grads["W_hh"] = previous.reshape(-1, hidden_size).T @ flat_dpre
+        grads["b_h"] = flat_dpre.sum(axis=0)
+        # [C17] Índices repetidos (o mesmo caractere em vários lugares do lote) precisam de np.add.at: com += cada linha somaria uma vez só
+        grads["W_xh"] = np.zeros_like(p["W_xh"])
+        np.add.at(grads["W_xh"], inputs.reshape(-1), flat_dpre)
+
+        return {name: grads[name] for name in p}  # mesma ordem de chaves que params
