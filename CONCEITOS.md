@@ -332,6 +332,41 @@ Diferenças finitas centradas em $W_{hh}$ (com $\varepsilon = 10^{-6}$) dão $-0
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 10.2.2 (gradiente numa RNN, em vetores-coluna); Karpathy, gist `min-char-rnn.py` (função `lossFun`, o mesmo laço de trás para frente com `dhnext`).
 
+## C09 — BPTT truncado e estado oculto levado entre lotes
+
+**Intuição.** O treino vê o texto em sequências de $T$ caracteres (C04), e o backward (C08) só volta esses $T$ passos. Mas o **forward** não precisa esquecer tudo na fronteira: o estado oculto do fim de um lote vira o estado inicial do lote seguinte, porque a linha $b$ do lote seguinte continua o texto da linha $b$ deste. Assim a memória atravessa a fronteira para frente, mesmo que o gradiente não atravesse para trás. É isso que "BPTT truncado" quer dizer: a recorrência roda no texto inteiro, mas o gradiente só é calculado numa janela de $T$ passos.
+
+**Fórmulas.** Com $h^{(k)}_T$ o último estado do lote $k$:
+
+$$h^{(k+1)}_0 = h^{(k)}_T, \qquad \frac{\partial L^{(k+1)}}{\partial h^{(k)}_T} \text{ não é calculado}$$
+
+O estado entra no lote seguinte como uma constante: o lote $k$ já teve seus pesos atualizados, e o gradiente da perda do lote $k+1$ não volta para ele. Então:
+
+- **memória no forward:** sem limite; um caractere de 300 posições atrás ainda pode influenciar $h$;
+- **aprendizado de dependências:** só até $T$ passos; o modelo não recebe sinal para aprender a guardar algo por mais de $T$ caracteres de propósito, só aproveita o que já guarda por acaso.
+
+No começo de cada passada o estado volta a zero: a linha $b$ recomeça no início do fluxo $b$, que não continua o fim dele (C04).
+
+**Exemplo numérico.** Texto minúsculo (a frase `the quick brown fox jumps over the lazy dog.` repetida 8 vezes, 324 caracteres de treino), `SingleRNN` com $H = 64$, Adam 0,01, 25 mil caracteres vistos:
+
+| Estado entre lotes | $T = 5$ | $T = 25$ |
+|---|---|---|
+| levado adiante | 0,0000 | 0,0003 |
+| zerado a cada lote | 0,0750 | 0,0158 |
+
+(perda de treino final, em nats). Com $T = 5$ e o estado zerado, cada sequência começa sem contexto: depois de `"the "`, o modelo não sabe se é o primeiro `the` (seguido de `quick`) ou o segundo (seguido de `lazy`), e a perda não chega a zero. Levando o estado, o contexto anterior resolve a dúvida, e o texto é decorado. Com $T$ maior o efeito diminui, porque menos caracteres ficam perto do começo de uma sequência.
+
+**Armadilhas comuns.**
+- Zerar o estado a cada lote: o treino funciona, mas cada sequência começa sem memória, e o modelo aprende só o que cabe em $T$ caracteres (tabela acima).
+- Levar o estado para a passada seguinte: o fim do fluxo $b$ não continua no começo dele. Zere no começo de cada passada.
+- Levar o estado entre lotes embaralhados: sem lotes contíguos (C04), o estado levado adiante é de outro trecho do texto e vira ruído.
+- Avaliar sem levar o estado: a validação também corre em pedaços de $T$ caracteres, e cada pedaço começa com o estado do anterior. Zerar entre pedaços daria uma perda de validação pior que a real, e incomparável com o treino.
+- $T$ grande demais: o gradiente volta mais passos e pode explodir ou sumir (C10); cada passo custa mais memória e tempo. O E05 compara $T$ = 25, 50 e 100.
+
+**Onde no código:** `scripts/train.py` → `train_loop` (procure por `[C09]`): o estado volta a zero no começo de cada passada e `hidden = last_hidden` leva o estado de um lote para o seguinte. `evaluate_loss` faz o mesmo na validação.
+
+**Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10; Williams e Peng, *An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories* (1990), a origem do BPTT truncado; o gist `min-char-rnn.py` de Karpathy, que leva `hprev` de uma sequência para a seguinte e o zera ao voltar ao início do texto.
+
 ## C11 — Clipping de gradiente
 
 **Intuição.** Na RNN, o gradiente atravessa a mesma matriz `W_hh` uma vez por passo de tempo. Às vezes isso multiplica o gradiente até ele ficar enorme (ver C10), e um único passo gigante joga os pesos longe de tudo o que já foi aprendido: a perda dá um salto e pode virar `nan`. O clipping põe um teto: nenhum componente do gradiente passa de `clip` em valor absoluto. Gradientes normais não mudam; só os picos são cortados.
@@ -463,3 +498,39 @@ Um caso com gradiente que muda de sinal (o teste `TestAdam.test_two_steps_by_han
 **Onde no código:** `charrnn/optim.py` → `SGD.update`, `Adagrad.update` e `Adam.update` (procure por `[C14]`).
 
 **Para aprofundar:** Duchi, Hazan e Singer, *Adaptive Subgradient Methods for Online Learning and Stochastic Optimization* (2011); Kingma e Ba, *Adam: A Method for Stochastic Optimization* (2014), algoritmo 1 e seção 3 (correção de viés).
+
+## C15 — Overfitting e curva de validação
+
+**Intuição.** A perda de treino mede o quanto o modelo se ajustou ao texto que ele viu; a de validação, o quanto ele acerta num texto que nunca viu (C03). No começo as duas caem juntas. Se o modelo tem capacidade de sobra para o texto, a de treino continua caindo enquanto a de validação para e começa a subir: ele passou a decorar detalhes do treino que não valem para outro texto. Isso é overfitting. Por isso o `train.py` guarda o modelo do ponto de **menor perda de validação**, não o do fim do treino, e os experimentos comparam configurações pela validação.
+
+**Fórmulas.** A distância entre as duas curvas é a lacuna de generalização:
+
+$$\text{lacuna} = L_{\text{val}} - L_{\text{treino}}$$
+
+O melhor checkpoint é o do passo
+
+$$s^\star = \arg\min_s L_{\text{val}}(s)$$
+
+entre as avaliações feitas a cada `eval_every` passos. Isso é a ideia da parada antecipada (*early stopping*): em vez de parar o treino, ele continua até o limite de tempo, mas o modelo guardado é o de $s^\star$.
+
+**Exemplo numérico.** No texto minúsculo da C09 (324 caracteres de treino, 36 de validação), com $H = 64$ e Adam 0,01:
+
+| Passo | Treino (nats) | Validação (nats) |
+|---|---|---|
+| 200 | 0,190 | 0,229 |
+| 400 | 0,002 | 0,233 |
+| 800 | 0,000 | 0,240 |
+| 1500 | 0,000 | 0,247 |
+
+O modelo decora o treino (perda 0) já no passo 400, e a validação piora a partir daí: o melhor checkpoint é o do passo 200, com 0,229 nats (0,330 bpc). Aqui a validação é só o fim do mesmo texto repetido, por isso fica tão baixa; num texto de verdade a lacuna é maior. Com o TinyStories inteiro (~17 milhões de caracteres de treino) e ~30 passadas em 2 h (Configuração base), o overfitting deve ser pequeno; com `--train-chars` pequeno no E03, ele deve aparecer.
+
+**Armadilhas comuns.**
+- Escolher o modelo pela perda de treino: ela quase sempre continua caindo e premia o modelo que mais decorou.
+- Comparar a perda de treino de um run com a de validação de outro: as duas medem coisas diferentes. Compare validação com validação, no mesmo texto (por isso a validação é fixa, C03).
+- Ler a coluna `train_loss` do log como se fosse do fim da janela: ela é a média dos passos desde a linha anterior, com o modelo mudando no caminho; a `val_loss` é medida no fim da janela. No começo do treino, isso deixa a de treino acima da de validação sem ser um erro.
+- Ruído do trecho de avaliação: a validação periódica usa só os primeiros `eval_chars` caracteres (200 mil na base). Diferenças muito pequenas entre duas avaliações podem ser ruído desse trecho; a validação inteira roda uma vez no fim, com o `evaluate.py`.
+- Avaliar com pouca frequência: se `eval_every` for grande, o melhor ponto pode cair entre duas avaliações e o checkpoint guardado ser pior que o melhor modelo que existiu.
+
+**Onde no código:** `scripts/train.py` → `train_loop`, função interna `log_evaluation` (procure por `[C15]`), que mede a validação, escreve o log e chama o gancho que salva `best.npz` quando a perda de validação melhora.
+
+**Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 5.2 (capacidade, overfitting e underfitting) e seção 7.8 (parada antecipada).
