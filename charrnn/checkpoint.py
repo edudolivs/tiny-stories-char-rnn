@@ -10,6 +10,7 @@ funcionar sozinhos: os parâmetros, o vocabulário e a configuração do run.
 
 import json
 import os
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -38,15 +39,22 @@ def save_checkpoint(path, params, vocab, config):
 
 
 def load_checkpoint(path):
-    """Lê um arquivo de save_checkpoint. Devolve (params, vocab, config)."""
-    with np.load(path, allow_pickle=False) as data:
-        params = {
-            name[len(PARAM_PREFIX):]: data[name].copy()
-            for name in data.files
-            if name.startswith(PARAM_PREFIX)
-        }
-        vocab = Vocabulary(data["vocab_chars"].tolist())
-        config = json.loads(str(data["config_json"]))
+    """Lê um arquivo de save_checkpoint. Devolve (params, vocab, config).
+
+    Um arquivo que não foi gravado por save_checkpoint (um .txt, um config.json, um
+    .npz sem os campos) levanta ValueError com uma mensagem só, em vez do erro do NumPy.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            params = {
+                name[len(PARAM_PREFIX):]: data[name].copy()
+                for name in data.files
+                if name.startswith(PARAM_PREFIX)
+            }
+            vocab = Vocabulary(data["vocab_chars"].tolist())
+            config = json.loads(str(data["config_json"]))
+    except (ValueError, KeyError, AttributeError, zipfile.BadZipFile) as error:
+        raise ValueError(f"{path} não é um checkpoint gravado por save_checkpoint") from error
     return params, vocab, config
 
 

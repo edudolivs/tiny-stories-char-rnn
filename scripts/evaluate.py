@@ -5,7 +5,7 @@ Uso (a partir da raiz do repositório):
     python -m scripts.evaluate runs/E02-* --fold-case
 
 Para cada pasta de run: carrega o best.npz, refaz a validação a partir do texto
-do config.json (os últimos 10%, como no treino), percorre-a inteira com
+do config gravado no best.npz (os últimos 10%, como no treino), percorre-a inteira com
 iterate_eval_chunks e acrescenta ao summary.json, sem apagar as outras chaves:
     full_val_loss        perda média por caractere (nats)
     full_val_bpc         a mesma perda em bits por caractere
@@ -32,7 +32,7 @@ def parse_args(argv):
     parser.add_argument("--fold-case", action="store_true",
                         help="também mede o bpc ignorando maiúsculas/minúsculas (compara as variantes do E02)")
     parser.add_argument("--data", default=None,
-                        help="texto limpo; padrão: o `data` do config.json do run")
+                        help="texto limpo; padrão: o `data` do config gravado no best.npz")
     return parser.parse_args(argv)
 
 
