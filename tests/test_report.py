@@ -133,6 +133,28 @@ class TestGroup(ReportTestCase):
         self.assertFalse(self.out_dir.exists())
 
 
+class TestExtraRuns(ReportTestCase):
+    def test_extra_run_joins_the_table_first(self):
+        write_run(self.runs_dir, "E00-base-s1")
+        write_run(self.runs_dir, "E04-h128-s1", {"hidden_size": 128})
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(["E04", "--runs-dir", str(self.runs_dir), "--out-dir", str(self.out_dir),
+                  "--extra", str(self.runs_dir / "E00-base-s1")])
+        markdown = (self.out_dir / "E04.md").read_text(encoding="utf-8")
+        header, rows = table_rows(markdown)
+        self.assertEqual([row[0] for row in rows], ["E00-base-s1", "E04-h128-s1"])
+        self.assertIn("--extra", markdown)
+        polylines = self.parse_svg("E04-val-chars.svg").iter(f"{SVG_NAMESPACE}polyline")
+        self.assertEqual(len(list(polylines)), 2)
+
+    def test_extra_without_config_is_an_error(self):
+        write_run(self.runs_dir, "E04-h128-s1")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            main(["E04", "--runs-dir", str(self.runs_dir), "--out-dir", str(self.out_dir),
+                  "--extra", str(self.runs_dir / "nao-existe")])
+        self.assertIn("config.json", str(caught.exception.code))
+
+
 class TestTable(ReportTestCase):
     def test_rows_in_natural_name_order(self):
         for hidden in (1024, 128, 512, 256):

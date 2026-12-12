@@ -169,18 +169,37 @@ O teste pulado é `TestRealDatasets`, que só roda quando há textos em `data/pr
 
 Cada experimento muda uma variável a partir da configuração base (seção "Configuração base" do CLAUDE.md). A seção é escrita antes de rodar (decisão, hipótese, variável, configuração fixa, orçamento, seeds, máquina); o resultado traz a tabela (bpc final, caracteres vistos, passadas, caracteres/s), as curvas e as amostras.
 
+### Configuração base e run compartilhado
+
+A configuração base é a do CLAUDE.md e dos padrões do `train.py`: TinyStories com maiúsculas, H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos nos primeiros 200 mil caracteres da validação, 20 min de tempo real, seed 1. Ela aparece em seis comparações (E02 com maiúsculas, E03 com o treino inteiro, E04 com H 512, E05 com 50 passos, E06 com Adam 0,002 e E07 com lote 32). Em vez de rodar seis vezes o mesmo treino, ela roda uma vez, como `E00-base-s1`, e entra em cada tabela com `report.py <ID> --extra runs/E00-base-s1`. Assim a noite tem 18 runs de 20 min em vez de 23.
+
+```bash
+python -m scripts.train --run-name E00-base-s1
+```
+
+Todos os runs de E00 a E07 rodam em sequência na mesma noite, nesta ordem: E00, E04, E03, E05, E06, E07, E02 (a seed 2 da base por último). Cada um é seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
+
 ### E01 — Orçamento de tempo
 
 Responsável: Eduardo.
 
 - **Decisão que valida:** Orçamento: que tamanho de modelo cabe em 2 h.
-- **Hipótese:** (a preencher)
+- **Hipótese:** o custo por passo cresce com H² (a multiplicação `h @ W_hh` domina), então H 1024 deve ser ~4× mais lento que H 512 por caractere; lotes maiores aproveitam melhor a CPU até um ponto, e a `SingleRNN` (B = 1) fica uma ordem de grandeza abaixo; passar de V 39 para 65 custa pouco (~5%, como na medição preliminar). Com o Air quente, a velocidade cai alguns por cento nos primeiros minutos e depois se estabiliza.
 - **Variável e valores:** `benchmark.py`: H 128 / 256 / 512 / 1024 × B 1 / 32 / 128, V 39 / 65; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** `seq_length` 50, clipping 5, Adam (os padrões do `train.py`); o benchmark mede forward + backward + atualização, e à parte o custo da avaliação periódica (500 passos, 200 mil caracteres), para projetar a velocidade efetiva de um treino. O run de 15 min usa a configuração base inteira no TinyStories com maiúsculas.
+- **Orçamento:** benchmark com 6 s por configuração, em duas passadas (ordem direta e inversa, 3 s cada); run de 15 min.
+- **Seeds:** 1.
+- **Máquina:** MacBook Air M4 (10 núcleos, 16 GB), macOS 27.2, Python 3.13.7, NumPy 2.5.5, ligado na tomada.
+- **Ordem:** o run de 15 min roda primeiro, com a máquina fria, e mede a queda de velocidade; o benchmark roda logo depois, com a máquina já quente, porque é a velocidade sustentada que vale para treinos de 20 min e de 2 h. Esse run também aquece a máquina antes da fila de experimentos, para nenhum run comparativo ter a vantagem de começar frio.
+- **Runs:** `E01-heat-s1`; `relatorio/E01-benchmark.csv` (e `.json` com a máquina e o commit).
+
+```bash
+python -m scripts.prepare_data tinystories
+python -m scripts.prepare_data tinystories --lowercase
+python -m scripts.train --max-minutes 15 --run-name E01-heat-s1
+python -m scripts.benchmark --out relatorio/E01-benchmark.csv
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -189,13 +208,22 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Maiúsculas × minúsculas.
-- **Hipótese:** (a preencher)
+- **Hipótese:** o modelo em minúsculas gasta toda a capacidade no conteúdo e não precisa prever a caixa, então deve ter bpc com caixa ignorada um pouco menor que o modelo com maiúsculas no mesmo tempo. A diferença deve ser pequena: no TinyStories a maiúscula quase sempre vem no início da frase e em nomes próprios, fácil de prever depois de `. `. As amostras com maiúsculas devem ficar mais legíveis.
 - **Variável e valores:** `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só o arquivo de dados muda (`tinystories.txt` × `tinystories-lower.txt`, mesmo texto e mesma validação, os dois com 19.113.558 caracteres).
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1 e 2 nas duas variantes. A diferença entre as seeds da variante com maiúsculas (`E00-base-s1` × `E02-caps-s2`, a configuração base com duas seeds) é a régua de empate de **todos** os experimentos.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E00-base-s1` (maiúsculas, seed 1), `E02-caps-s2`, `E02-lower-s1`, `E02-lower-s2`. Comparação pelo `full_val_bpc_folded` do `evaluate.py --fold-case` (no modelo em minúsculas ele é igual ao `full_val_bpc`). `E02-caps-s2` roda por último na noite, e a velocidade dele, comparada com a do `E00-base-s1`, mostra se a máquina mudou de velocidade ao longo da fila.
+
+```bash
+python -m scripts.train --seed 2 --run-name E02-caps-s2
+python -m scripts.train --data data/processed/tinystories-lower.txt --seed 1 --run-name E02-lower-s1
+python -m scripts.train --data data/processed/tinystories-lower.txt --seed 2 --run-name E02-lower-s2
+python -m scripts.evaluate runs/E00-base-s1 runs/E02-* --fold-case
+python -m scripts.report E02 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -204,13 +232,21 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Tamanho do texto de treino.
-- **Hipótese:** (a preencher)
+- **Hipótese:** em 20 min a H 512 vê ~100 milhões de caracteres. Com 1M ou 3M de treino isso são dezenas de passadas: a validação piora depois de um mínimo (overfitting, C15) e o melhor bpc fica pior. Com 10M e com tudo (17,2M) o modelo vê cada caractere poucas vezes e não chega a decorar; a diferença entre os dois deve ser pequena em 20 min, mas a favor do texto inteiro.
 - **Variável e valores:** `--train-chars` 1M / 3M / 10M / tudo.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--train-chars` muda. A validação é a mesma em todos (a cauda fixa de 10%, separada antes do corte).
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E03-t1m-s1`, `E03-t3m-s1`, `E03-t10m-s1` e `E00-base-s1` (treino inteiro).
+
+```bash
+python -m scripts.train --train-chars 1000000 --run-name E03-t1m-s1
+python -m scripts.train --train-chars 3000000 --run-name E03-t3m-s1
+python -m scripts.train --train-chars 10000000 --run-name E03-t10m-s1
+python -m scripts.report E03 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -219,13 +255,21 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Tamanho da rede.
-- **Hipótese:** (a preencher)
+- **Hipótese:** no mesmo tempo, a rede maior aprende mais por caractere, mas processa menos caracteres (o custo cresce com H²). Espero o melhor bpc em H 512: H 128 e H 256 param por falta de capacidade, e H 1024 vê ~4× menos caracteres e não converge em 20 min. Por caracteres vistos, a ordem deve ser monotônica (maior = melhor).
 - **Variável e valores:** `--hidden-size` 128 / 256 / 512 / 1024.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--hidden-size` muda.
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E04-h128-s1`, `E04-h256-s1`, `E00-base-s1` (H 512) e `E04-h1024-s1`.
+
+```bash
+python -m scripts.train --hidden-size 128 --run-name E04-h128-s1
+python -m scripts.train --hidden-size 256 --run-name E04-h256-s1
+python -m scripts.train --hidden-size 1024 --run-name E04-h1024-s1
+python -m scripts.report E04 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -234,13 +278,20 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Passos de BPTT.
-- **Hipótese:** (a preencher)
+- **Hipótese:** com o estado levado entre lotes (C09), o modelo enxerga contexto além de `seq_length` no forward; o que muda é até onde o gradiente volta. Histórias infantis têm dependências curtas (palavras, frases), então espero empate ou pequena vantagem de 50 e 100 sobre 25. Passos de 100 dão metade das atualizações por caractere, o que pode atrasar o treino em 20 min.
 - **Variável e valores:** `--seq-length` 25 / 50 / 100.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--seq-length` muda (a avaliação não depende dele: usa sempre pedaços de 100 caracteres em 32 fluxos).
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E05-seq25-s1`, `E00-base-s1` (50) e `E05-seq100-s1`.
+
+```bash
+python -m scripts.train --seq-length 25 --run-name E05-seq25-s1
+python -m scripts.train --seq-length 100 --run-name E05-seq100-s1
+python -m scripts.report E05 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -249,13 +300,20 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Otimizador e taxa de aprendizado.
-- **Hipótese:** (a preencher)
+- **Hipótese:** Adam converge mais rápido e chega mais baixo que Adagrad em 20 min, porque a taxa efetiva do Adagrad só diminui com o tempo. No Adam, 0,005 deve ser instável ou pior no fim e 0,001 lento; 0,002 deve ficar no meio. No Adagrad, 0,1 (o valor do `min-char-rnn`) ou 0,2 deve ser o melhor.
 - **Variável e valores:** `--optimizer` e `--learning-rate`: Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--optimizer` e `--learning-rate` mudam.
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E06-adagrad0.05-s1`, `E06-adagrad0.1-s1`, `E06-adagrad0.2-s1`, `E06-adam0.001-s1`, `E00-base-s1` (Adam 0,002) e `E06-adam0.005-s1`.
+
+```bash
+for lr in 0.05 0.1 0.2; do python -m scripts.train --optimizer adagrad --learning-rate $lr --run-name E06-adagrad$lr-s1; done
+for lr in 0.001 0.005; do python -m scripts.train --optimizer adam --learning-rate $lr --run-name E06-adam$lr-s1; done
+python -m scripts.report E06 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -264,13 +322,19 @@ Responsável: Eduardo.
 Responsável: Eduardo.
 
 - **Decisão que valida:** Tamanho do lote.
-- **Hipótese:** (a preencher)
+- **Hipótese:** lote 128 processa mais caracteres por segundo (matrizes maiores aproveitam melhor a CPU), mas faz 4× menos atualizações por caractere com a mesma taxa. Em 20 min espero empate ou leve vantagem do lote 32 no bpc, e vantagem do 128 em caracteres vistos.
 - **Variável e valores:** `--batch-size` 32 / 128.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--batch-size` muda (taxa de aprendizado igual, sem reescalar).
+- **Orçamento:** 20 min de tempo real por run.
+- **Seeds:** 1.
+- **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
+- **Runs:** `E00-base-s1` (32) e `E07-b128-s1`.
+
+```bash
+python -m scripts.train --batch-size 128 --run-name E07-b128-s1
+python -m scripts.report E07 --extra runs/E00-base-s1
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
