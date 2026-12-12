@@ -1,0 +1,6 @@
+# dados baixados e limpos: são recriados com `python -m scripts.prepare_data <dataset>`
+data/
+
+__pycache__/
+*.pyc
+.venv/
