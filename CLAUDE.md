@@ -89,9 +89,9 @@ Para rodar a fila de um experimento sem acompanhar (por exemplo, de madrugada), 
 for h in 128 256 512 1024; do python -m scripts.train --hidden-size $h --max-minutes 20 --run-name E04-h$h-s1; done
 ```
 
-`prepare_data` aceita `names`, `alice`, `frankenstein`, `sherlock`, `pride`, `shakespeare` e `tinystories` (validação do TinyStories; `--max-chars` recua até a última linha em branco para não partir uma história). Baixa para `data/raw/` (reaproveita o arquivo se já existir) e grava o texto limpo em `data/processed/`; a pasta `data/` fica fora do git. No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos.
+`prepare_data` aceita `names`, `alice`, `frankenstein`, `sherlock`, `pride`, `shakespeare` e `tinystories` (validação do TinyStories; `--max-chars` corta no fim da última história inteira, e não na última linha em branco, porque 11 das 21.990 histórias têm linha em branco no meio). Baixa para `data/raw/` (reaproveita o arquivo se já existir; o download desiste depois de 60 s sem resposta) e grava o texto limpo em `data/processed/<dataset>.txt`, ou `<dataset>-lower.txt` com `--lowercase`; a pasta `data/` fica fora do git. No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos.
 
-(Já existem `--keep-digits` e `--max-chars`. As outras flags seguem a [Configuração base](#configuração-base): são propostas até serem implementadas; se um nome mudar no código, atualize a tabela e estes comandos.)
+(No `prepare_data` já existem `--lowercase`, `--keep-digits` e `--max-chars`. As outras flags seguem a [Configuração base](#configuração-base): são propostas até serem implementadas; se um nome mudar no código, atualize a tabela e estes comandos.)
 
 ## Arquitetura
 
@@ -117,9 +117,7 @@ Ordem de leitura e de dependência: `text` → `batches` → `losses` → `rnn` 
 
 ### Pré-processamento (`prepare_data.py` + `text.py`)
 
-Passos, nesta ordem: (1) remove cabeçalho/rodapé do Gutenberg (`*** START OF` / `*** END OF`); no TinyStories troca `<|endoftext|>` por linha em branco e corta em `--max-chars`; (2) normaliza Unicode (aspas curvas → `'` `"`, travessões → `-`, remove acentos); (3) minúsculas, só com `--lowercase`; (4) mantém só letras (`a-z`, e `A-Z` sem `--lowercase`), espaço, `\n` e `. , ; : ! ? ' " - ( )`, mais dígitos se `--keep-digits`; (5) junta espaços repetidos e limita a 2 quebras de linha seguidas; (6) imprime estatísticas (tamanho, vocabulário, frequência por caractere, contagem de cada caractere descartado). Vocabulário esperado: ≈ 40 símbolos em minúsculas, ≈ 65 com maiúsculas.
-
-Hoje o código ainda converte sempre para minúsculas; a flag `--lowercase` (com maiúsculas como padrão) é tarefa da Nicole (ver [Divisão do trabalho](#divisão-do-trabalho)).
+Passos, nesta ordem: (1) remove cabeçalho/rodapé do Gutenberg (`*** START OF` / `*** END OF`); no TinyStories troca `<|endoftext|>` por linha em branco e corta em `--max-chars` no fim de uma história (`join_stories`); (2) normaliza Unicode (aspas curvas → `'` `"`, travessões → `-`, remove acentos); (3) minúsculas, só com `--lowercase`; (4) mantém só letras (`a-z`, e `A-Z` sem `--lowercase`), espaço, `\n` e `. , ; : ! ? ' " - ( )`, mais dígitos se `--keep-digits`; (5) junta espaços repetidos e limita a 2 quebras de linha seguidas; (6) imprime estatísticas (tamanho, vocabulário, frequência por caractere, contagem de cada caractere descartado). Vocabulário esperado: ≈ 40 símbolos em minúsculas, ≈ 65 com maiúsculas.
 
 ### Contratos entre módulos
 
