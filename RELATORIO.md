@@ -28,11 +28,11 @@ Com lote de tamanho 1 e os mesmos pesos (mesma seed), `SingleRNN` e `BatchedRNN`
 | estado final `h_last` | 0 |
 | gradientes (todos os parâmetros) | 1,5e-16 |
 
-A diferença nos gradientes é arredondamento: as somas sobre o tempo são feitas em outra ordem. Depois de 20 passos de treino com clipping e Adam, os pesos das duas classes continuam iguais (tolerância relativa de 1e-8).
+O teste confere tolerâncias (relativa de 1e-12 na perda e 1e-10 nos arrays); as diferenças da tabela foram medidas à parte, nos mesmos casos. A diferença nos gradientes é arredondamento: as somas sobre o tempo são feitas em outra ordem. Depois de 20 passos de treino com clipping e Adam, os pesos das duas classes continuam iguais (tolerância relativa de 1e-8).
 
 ### Perda inicial × ln(V)
 
-Perda média por caractere com pesos recém-inicializados (seed 1, 200 caracteres aleatórios), comparada com ln(V):
+Perda média por caractere com pesos recém-inicializados (pesos com seed 1, sequência aleatória de 200 caracteres com seed 2, como em `tests.test_rnn.TestForward.test_initial_loss_is_close_to_ln_v`), comparada com ln(V):
 
 | V | H | Perda | ln V |
 |---|---|---|---|
@@ -41,11 +41,15 @@ Perda média por caractere com pesos recém-inicializados (seed 1, 200 caractere
 | 63 | 128 | 4,212 | 4,143 |
 | 63 | 256 | 4,172 | 4,143 |
 
-O excesso de ~0,06 nat é o esperado para logits com desvio ~0,34 depois da inicialização Glorot (C07, C12). Os testes das duas classes aceitam até 0,15 nat acima de ln(V).
+O excesso fica entre 0,03 e 0,09 nat. É o esperado: com logits de desvio σ ≈ 0,3 depois da inicialização Glorot, a perda esperada é ≈ ln V + σ²/2 (C07, C12). Os testes das duas classes aceitam diferença de até 0,15 nat em relação a ln(V).
 
 ### Decorar um texto minúsculo
 
-A frase `the quick brown fox jumps over the lazy dog.` repetida 8 vezes (324 caracteres de treino, 36 de validação), `SingleRNN` com H = 64, `seq_length` 25, Adam 0,01:
+A frase `the quick brown fox jumps over the lazy dog.` seguida de quebra de linha, repetida 8 vezes (360 caracteres: 324 de treino e 36 de validação), `SingleRNN` com H = 64, `seq_length` 25, Adam 0,01. Comando:
+
+```bash
+python -m scripts.train --data <arquivo> --batch-size 1 --hidden-size 64 --seq-length 25 --learning-rate 0.01 --eval-every 200 --eval-chars 100 --max-steps 1500 --run-name decorar-s1
+```
 
 | Passo | Treino (nats) | Validação (nats) |
 |---|---|---|
@@ -54,7 +58,7 @@ A frase `the quick brown fox jumps over the lazy dog.` repetida 8 vezes (324 car
 | 800 | 0,000 | 0,240 |
 | 1500 | 0,000 | 0,247 |
 
-O modelo decora o treino (perda 0). A validação sobe depois do passo 200, o sinal de overfitting que o `train.py` usa para guardar o melhor modelo (C15). O teste `tests.test_train.TestMain.test_memorizes_a_tiny_text` exige perda de treino < 0,01 em 1000 passos.
+O modelo decora o treino (perda 0). A validação aqui não mede generalização: os 36 caracteres (` brown fox jumps over the lazy dog.` e a quebra de linha) são um trecho do próprio texto de treino. Quase toda a sua perda vem dos 4 primeiros caracteres, previstos com estado zero no meio da frase. Depois deles a perda é ≈ 0, e a pequena subida ao longo do treino vem de o modelo ficar mais confiante nesse começo sem contexto. O exemplo de overfitting (C15) fica para os runs reais. O teste `tests.test_train.TestMain.test_memorizes_a_tiny_text` exige perda de treino < 0,01 em 1000 passos.
 
 ### Testes passando
 
