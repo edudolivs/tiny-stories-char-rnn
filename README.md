@@ -1,10 +1,14 @@
 # tiny-stories-char-rnn
 
-Uma char-RNN (RNN simples, sem LSTM) escrita à mão em Python, só com NumPy e a biblioteca padrão. O modelo lê um texto em inglês caractere por caractere, aprende a prever o próximo e depois gera texto novo. Forward, retropropagação no tempo (BPTT), otimizadores e amostragem são implementados do zero, com explicações em [CONCEITOS.md](CONCEITOS.md).
+Uma char-RNN (RNN simples, sem LSTM) escrita à mão em Python, só com NumPy e a biblioteca padrão. O modelo lê um texto em inglês caractere por caractere, aprende a prever o próximo e depois gera texto novo. Forward, retropropagação no tempo (BPTT), otimizadores e amostragem são implementados do zero, com explicações em [CONCEITOS.md](CONCEITOS.md). O backward é provado por checagem numérica de gradiente, e todas as escolhas de dados, modelo e treino foram medidas em experimentos, descritos no [RELATORIO.md](RELATORIO.md).
+
+## Resultados
+
+(a preencher com o modelo final)
 
 ## Como rodar
 
-Todos os comandos rodam a partir da raiz do repositório, com os scripts executados como módulos (`python -m scripts.x`). A lista completa de comandos e flags está na seção "Comandos" do [CLAUDE.md](CLAUDE.md).
+Todos os comandos rodam a partir da raiz do repositório, com os scripts executados como módulos (`python -m scripts.x`), para o pacote `charrnn` entrar no `sys.path`. A lista completa de flags está na seção "Comandos" do [CLAUDE.md](CLAUDE.md).
 
 Instalar a dependência (só `numpy`):
 
@@ -12,35 +16,58 @@ Instalar a dependência (só `numpy`):
 pip install -r requirements.txt
 ```
 
-Preparar os dados (baixa para `data/raw/` e grava o texto limpo em `data/processed/`):
-
-```bash
-python -m scripts.prepare_data names
-python -m scripts.prepare_data tinystories
-```
-
-Rodar os testes:
+Rodar os testes (gradcheck, formas das matrizes, equivalência entre as duas RNNs, scripts):
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Treinar, gerar texto e medir desempenho: (a preencher quando `train.py`, `generate.py` e `benchmark.py` existirem).
+Preparar os dados. O script baixa o texto para `data/raw/` e grava a versão limpa em `data/processed/` (`<dataset>.txt`, ou `<dataset>-lower.txt` com `--lowercase`):
+
+```bash
+python -m scripts.prepare_data names
+python -m scripts.prepare_data tinystories
+python -m scripts.prepare_data tinystories --lowercase
+```
+
+No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos (ou baixando o arquivo à mão para `data/raw/<dataset>.txt`, que o script reaproveita).
+
+Treinar. Cada run grava `runs/<run-name>/` com a configuração, o log, as amostras, o resumo e o melhor checkpoint (`best.npz`):
+
+```bash
+python -m scripts.train --data data/processed/tinystories.txt --max-minutes 20 --run-name meu-run-s1
+python -m scripts.train --data data/processed/names.txt --batch-size 1 --hidden-size 128 --max-minutes 5 --run-name nomes-s1  # SingleRNN
+```
+
+Avaliar na validação inteira, gerar texto e montar a tabela e as curvas de um experimento:
+
+```bash
+python -m scripts.evaluate runs/meu-run-s1 --fold-case
+python -m scripts.generate runs/meu-run-s1 --prime "Once upon a time" --temperature 0.5 1.0 1.5 --length 500
+python -m scripts.report E04 --extra runs/E00-base-s1
+```
+
+Medir a velocidade da máquina (grade do E01) e conferir os marcadores `[Cxx]`:
+
+```bash
+python -m scripts.benchmark --out relatorio/E01-benchmark.csv
+python -m scripts.check_refs
+```
 
 ## Ordem sugerida de leitura
 
 Os módulos de `charrnn/` estão em ordem de dependência: cada um usa só os anteriores.
 
-1. `text.py`: limpeza, vocabulário, encode/decode e one-hot
-2. `batches.py`: divisão treino/validação e lotes contíguos (a preencher)
-3. `losses.py`: softmax, entropia cruzada e perplexidade (a preencher)
-4. `rnn.py`: `SingleRNN` (sem lotes) e `BatchedRNN` (com lotes) (a preencher)
-5. `optim.py`: SGD, Adagrad, Adam e clipping (a preencher)
-6. `scripts/train.py`: loop de treino (a preencher)
-7. `sampling.py`: geração com temperatura (a preencher)
+1. `charrnn/text.py`: limpeza, vocabulário, encode/decode e one-hot (C01, C02)
+2. `charrnn/batches.py`: divisão treino/validação, lotes contíguos e o percurso da avaliação (C03, C04)
+3. `charrnn/losses.py`: softmax estável, entropia cruzada, perplexidade e bpc (C06, C07)
+4. `charrnn/rnn.py`: `SingleRNN` (sem lotes, didática) e `BatchedRNN` (com lotes, rápida): inicialização, forward e BPTT (C05, C08, C10, C12, C17)
+5. `charrnn/optim.py`: SGD, Adagrad, Adam e clipping (C11, C14)
+6. `charrnn/sampling.py`: geração com temperatura (C16)
+7. `charrnn/checkpoint.py`: salvar e carregar o modelo com `np.savez`
+8. `scripts/train.py`: loop de treino, BPTT truncado com o estado levado entre lotes, validação periódica e pasta do run (C09, C15)
+9. `tests/test_gradcheck.py`: a prova de que o backward está certo (C13)
 
 Ao encontrar um marcador como `[C02]` num comentário, procure a seção `C02` no [CONCEITOS.md](CONCEITOS.md).
 
-## Resultados
-
-A validação da implementação e os experimentos estão em [RELATORIO.md](RELATORIO.md) (a preencher).
+Os scripts que não fazem parte do modelo (`prepare_data`, `evaluate`, `generate`, `benchmark`, `report`, `check_refs`) ficam em `scripts/`.

@@ -382,11 +382,13 @@ No começo de cada passada o estado volta a zero: a linha $b$ recomeça no iníc
 
 **Fórmulas.** Com $h_t = \tanh(a_t)$ e $a_t = x_t W_{xh} + h_{t-1} W_{hh} + b_h$, um passo para trás é
 
-$$\frac{\partial L}{\partial h_{t-1}} \ni \frac{\partial L}{\partial h_t}\, \text{diag}(1 - h_t^2)\, W_{hh}^{\top}$$
+$$\frac{\partial L}{\partial h_t}\, \text{diag}(1 - h_t^2)\, W_{hh}^{\top}$$
 
-e, de $k$ passos de distância,
+que é a parcela que o passo $t$ soma em $\partial L / \partial h_{t-1}$ (a outra vem da saída do próprio passo $t-1$). De $k$ passos de distância, o gradiente que sai de $h_t$ chega a $h_{t-k}$ multiplicado por
 
-$$\frac{\partial h_t}{\partial h_{t-k}} = \prod_{j=t-k+1}^{t} \text{diag}(1 - h_j^2)\, W_{hh}^{\top}$$
+$$\text{diag}(1 - h_t^2)\, W_{hh}^{\top}\ \cdot\ \text{diag}(1 - h_{t-1}^2)\, W_{hh}^{\top}\ \cdots\ \text{diag}(1 - h_{t-k+1}^2)\, W_{hh}^{\top}$$
+
+($k$ fatores, do passo mais recente para o mais antigo, da esquerda para a direita, na convenção de vetores-linha).
 
 Como $0 < 1 - h^2 \le 1$, a tanh só encolhe. Quem decide é $W_{hh}$: se o raio espectral $\rho$ (maior autovalor em módulo) é menor que 1, a norma do produto cai como $\rho^k$ (desaparece com certeza); se é maior que 1, ela *pode* crescer como $\rho^k$ (Pascanu et al., 2013: $\rho > 1$ é necessário para explodir, mas não suficiente, porque a tanh saturada também encolhe).
 
@@ -722,7 +724,7 @@ Já com $B = 1$ a `BatchedRNN` é 3 a 7 vezes mais rápida que a `SingleRNN`, po
 - Somar em vez de tirar a média: dividir por $T$ e esquecer o $B$ deixa o gradiente $B$ vezes maior, e a taxa de aprendizado da base deixa de servir.
 - Misturar os eixos: $(B, T)$ e $(T, B)$ dão o mesmo número de elementos, e um `reshape` errado embaralha as sequências sem erro de forma. Aqui o lote é sempre o primeiro eixo, como em `iterate_batches`.
 - Esperar que as linhas conversem: cada linha é uma sequência independente, com seu próprio estado. Elas só se juntam na perda média e nos gradientes. Um lote não é uma sequência mais longa.
-- Esquecer o estado na troca de tamanho do lote: o estado levado adiante (C09) tem forma $(B, H)$. Na validação, que roda uma sequência só, o `train.py` passa $(1, T)$ e $(1, H)$.
+- Esquecer o estado na troca de tamanho do lote: o estado levado adiante (C09) tem forma $(B, H)$, com o $B$ do treino. A validação usa outro número de linhas ($S$ fluxos, até 32, em pedaços de 100 caracteres; ver `iterate_eval_chunks`), então o avaliador cria o seu próprio estado $(S, H)$ em vez de reaproveitar o do treino.
 
 **Onde no código:** `charrnn/rnn.py` → `BatchedRNN.step`, `BatchedRNN.forward` e `BatchedRNN.backward` (procure por `[C17]`). Os testes `tests/test_batched_rnn.py` conferem que cada linha do lote é uma `SingleRNN` e que o gradiente do lote é a média das linhas.
 
