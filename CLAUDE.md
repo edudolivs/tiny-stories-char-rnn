@@ -79,7 +79,8 @@ python -m scripts.train --data data/processed/names.txt --batch-size 1 --hidden-
 python -m scripts.evaluate runs/E04-h512-s1 --fold-case  # validação inteira no best.npz do run
 python -m scripts.report E04                             # tabela e curvas de todos os runs E04-*
 python -m scripts.generate --prime "Once upon a time" --temperature 0.8 --length 500
-python -m scripts.benchmark                              # grade do E01 (~3 min); --out relatorio/E01-benchmark.csv grava o CSV
+python -m scripts.benchmark                              # grade do E01 (~3 min); --out relatorio/E01-benchmark.csv grava o CSV e um .json com a máquina
+python -m scripts.train --max-minutes 15 --run-name E01-heat-s1  # perda de velocidade com o Air quente: coluna chars_per_s do log.csv
 python -m scripts.check_refs
 ```
 
