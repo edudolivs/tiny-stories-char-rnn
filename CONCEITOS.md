@@ -36,9 +36,15 @@ Por caractere, a saída tem entre 27 e 65 classes em vez de milhares, e o modelo
 **Armadilhas comuns.**
 - Esquecer o deslocamento: se o alvo for o próprio caractere da entrada, a perda vai a zero e o modelo não aprende nada útil.
 - Achar que a limpeza não muda o problema: o que a limpeza descarta, o modelo nunca vai gerar. Sem `--keep-digits` não há dígitos. Com `--lowercase` não há maiúsculas, e em troca cada letra tem mais exemplos e o vocabulário cai de 65 para 39 símbolos. Manter as maiúsculas (o padrão) custa pouco: elas são só 2,8% do TinyStories, e 82% delas estão no começo de uma frase ou linha, onde são fáceis de prever. O E02 mede se vale a pena.
-- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$), 3,66 no alice em minúsculas ($V = 39$) e 4,17 com maiúsculas ($V = 65$). Ver C07. Pela mesma razão, a variante com maiúsculas e a em minúsculas não se comparam pelo bpc de cada uma: o `evaluate.py --fold-case` junta as probabilidades de `a` e `A` para medir as duas no mesmo alvo.
+- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$), 3,66 no alice em minúsculas ($V = 39$) e 4,17 com maiúsculas ($V = 65$). Ver C07. Pela mesma razão, a variante com maiúsculas e a em minúsculas não se comparam pelo bpc de cada uma: o `evaluate.py --fold-case` junta as probabilidades de `a` e `A` para medir as duas no mesmo alvo (ver abaixo).
 
-**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`.
+**Comparar as duas variantes sem a caixa (`--fold-case`).** O modelo com maiúsculas distribui a probabilidade entre `a` e `A`; o em minúsculas só tem `a`. Para medir os dois no mesmo alvo, o texto da validação em minúsculas, somamos as probabilidades de cada par e trocamos o alvo pela sua minúscula:
+
+$$\ell_t^{\text{sem caixa}} = -\ln\big(P(\text{minúscula}(y_t)) + P(\text{maiúscula}(y_t))\big)$$
+
+Símbolos sem par (pontuação, espaço, `\n`) ficam como estão. Exemplo: com $P(A) = 0{,}2$ e $P(a) = 0{,}5$, o alvo `A` custa $-\ln 0{,}2 = 1{,}61$ nats normalmente e $-\ln 0{,}7 = 0{,}36$ sem caixa. A perda sem caixa nunca é maior que a normal, porque a soma inclui a probabilidade do alvo original e $-\ln$ é decrescente. Num modelo só com minúsculas as duas são iguais. O modelo com maiúsculas continua vendo a caixa na entrada; o que muda é só o que se cobra na saída.
+
+**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`. A comparação sem caixa está em `scripts/evaluate.py` → `case_folding` e `folded_loss_sum` (também `[C01]`).
 
 **Para aprofundar:** Andrej Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`.
 

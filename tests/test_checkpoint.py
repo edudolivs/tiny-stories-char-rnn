@@ -6,8 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn.checkpoint import load_checkpoint, save_checkpoint
-from charrnn.rnn import SingleRNN
+from charrnn.checkpoint import find_checkpoint, load_checkpoint, load_model, save_checkpoint
+from charrnn.rnn import BatchedRNN, SingleRNN
 from charrnn.text import Vocabulary
 
 
@@ -69,6 +69,51 @@ class TestCheckpoint(unittest.TestCase):
                 sorted(data.files),
                 ["config_json", "param_W_hh", "param_W_hy", "param_W_xh", "param_b_h", "param_b_y", "vocab_chars"],
             )
+
+
+
+class TestLoadModel(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.run_dir = Path(self.directory.name) / "E04-h8-s1"
+        self.run_dir.mkdir()
+        self.vocab = Vocabulary.from_text("hello world\n")
+        self.model = SingleRNN(self.vocab.size, 8, seed=3)
+        save_checkpoint(self.run_dir / "best.npz", self.model.params, self.vocab, {"hidden_size": 8})
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_run_folder_or_file(self):
+        self.assertEqual(find_checkpoint(self.run_dir), self.run_dir / "best.npz")
+        self.assertEqual(find_checkpoint(self.run_dir / "best.npz"), self.run_dir / "best.npz")
+        with self.assertRaises(FileNotFoundError):
+            find_checkpoint(Path(self.directory.name) / "nao-existe")
+
+    def test_builds_either_class_with_the_saved_weights(self):
+        for model_class in (SingleRNN, BatchedRNN):
+            model, vocab, config = load_model(self.run_dir, model_class)
+            self.assertIsInstance(model, model_class)
+            self.assertEqual((model.vocab_size, model.hidden_size), (self.vocab.size, 8))
+            self.assertEqual(vocab, self.vocab)
+            self.assertEqual(config, {"hidden_size": 8})
+            for name, value in self.model.params.items():
+                np.testing.assert_array_equal(model.params[name], value)
+
+    def test_file_that_is_not_a_checkpoint_gives_a_clear_error(self):
+        not_npz = self.run_dir / "config.json"
+        not_npz.write_text("{}", encoding="utf-8")
+        partial = self.run_dir / "parcial.npz"
+        np.savez(partial, param_W_xh=np.zeros((2, 2)))
+        for path in (not_npz, partial):
+            with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, "não é um checkpoint"):
+                load_checkpoint(path)
+
+    def test_vocabulary_must_match_the_weights(self):
+        other_vocab = Vocabulary.from_text("abc")
+        save_checkpoint(self.run_dir / "best.npz", self.model.params, other_vocab, {})
+        with self.assertRaises(ValueError):
+            load_model(self.run_dir, SingleRNN)
 
 
 if __name__ == "__main__":
