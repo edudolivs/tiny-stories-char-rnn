@@ -69,10 +69,18 @@ class TestNormalizeUnicode(unittest.TestCase):
 
 
 class TestFilterAllowedChars(unittest.TestCase):
-    def test_vocabulary_has_39_symbols(self):
-        # 26 letras + espaço + \n + 11 pontuações
-        self.assertEqual(len(allowed_chars()), 39)
-        self.assertEqual(len(allowed_chars(keep_digits=True)), 49)
+    def test_vocabulary_sizes(self):
+        # 52 letras (ou 26 com lowercase) + espaço + \n + 11 pontuações, mais 10 dígitos com keep_digits
+        self.assertEqual(len(allowed_chars()), 65)
+        self.assertEqual(len(allowed_chars(lowercase=True)), 39)
+        self.assertEqual(len(allowed_chars(keep_digits=True)), 75)
+        self.assertEqual(len(allowed_chars(keep_digits=True, lowercase=True)), 49)
+
+    def test_uppercase_depends_on_flag(self):
+        self.assertEqual(filter_allowed_chars("Ab")[0], "Ab")
+        kept, discarded = filter_allowed_chars("Ab", lowercase=True)
+        self.assertEqual(kept, "b")
+        self.assertEqual(discarded["A"], 1)
 
     def test_counts_discarded_chars(self):
         kept, discarded = filter_allowed_chars("a_b_c*")
@@ -97,15 +105,27 @@ class TestCollapseWhitespace(unittest.TestCase):
 
 
 class TestCleanText(unittest.TestCase):
-    def test_full_pipeline(self):
+    def test_full_pipeline_keeps_uppercase_by_default(self):
         raw = "“Hello,” said Zoë — _twice_!\r\n\r\n\r\n\r\nThe End"
         clean, discarded = clean_text(raw)
-        self.assertEqual(clean, "\"hello,\" said zoe - twice!\n\nthe end\n")
+        self.assertEqual(clean, "\"Hello,\" said Zoe - twice!\n\nThe End\n")
         self.assertEqual(discarded["_"], 2)
 
+    def test_full_pipeline_lowercase(self):
+        raw = "“Hello,” said Zoë — _twice_!\r\n\r\n\r\n\r\nThe End"
+        clean, discarded = clean_text(raw, lowercase=True)
+        self.assertEqual(clean, "\"hello,\" said zoe - twice!\n\nthe end\n")
+        self.assertEqual(discarded["_"], 2)
+        self.assertNotIn("H", discarded)  # o passo 3 converte antes de filtrar: nada se perde
+
+    def test_accented_capitals_become_plain_capitals(self):
+        self.assertEqual(clean_text("Émile and Ångström")[0], "Emile and Angstrom\n")
+
     def test_output_uses_only_allowed_chars(self):
-        clean, _ = clean_text("Ünïcödé — «test» 123 #tag @user")
-        self.assertTrue(set(clean) <= allowed_chars())
+        for lowercase in (False, True):
+            with self.subTest(lowercase=lowercase):
+                clean, _ = clean_text("Ünïcödé — «test» 123 #tag @user", lowercase=lowercase)
+                self.assertTrue(set(clean) <= allowed_chars(lowercase=lowercase))
 
 
 class TestVocabulary(unittest.TestCase):
@@ -176,7 +196,11 @@ class TestRealDatasets(unittest.TestCase):
                 text = path.read_text(encoding="utf-8")
                 vocab = Vocabulary.from_text(text)
                 self.assertEqual(vocab.decode(vocab.encode(text)), text)
-                self.assertLessEqual(vocab.size, 49)  # 39 símbolos + 10 dígitos
+                if path.stem.endswith("-lower"):
+                    self.assertLessEqual(vocab.size, 49)  # 39 símbolos + 10 dígitos
+                    self.assertFalse(any(ch.isupper() for ch in vocab.chars))
+                else:
+                    self.assertLessEqual(vocab.size, 75)  # 65 símbolos + 10 dígitos
 
 
 if __name__ == "__main__":

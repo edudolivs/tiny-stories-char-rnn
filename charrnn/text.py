@@ -44,9 +44,13 @@ CHAR_REPLACEMENTS = {
 }
 
 
-def allowed_chars(keep_digits=False):
-    """Conjunto de caracteres que sobrevivem à limpeza."""
-    chars = set(string.ascii_lowercase) | {" ", "\n"} | set(PUNCTUATION)
+def allowed_chars(keep_digits=False, lowercase=False):
+    """Conjunto de caracteres que sobrevivem à limpeza.
+
+    Com maiúsculas (o padrão) são 65 símbolos; com `lowercase`, 39. Os dígitos somam 10.
+    """
+    letters = string.ascii_lowercase if lowercase else string.ascii_letters
+    chars = set(letters) | {" ", "\n"} | set(PUNCTUATION)
     if keep_digits:
         chars |= set(string.digits)
     return chars
@@ -105,13 +109,13 @@ def normalize_unicode(text):
     return "".join(" " if ch.isspace() and ch != "\n" else ch for ch in without_accents)
 
 
-def filter_allowed_chars(text, keep_digits=False):
+def filter_allowed_chars(text, keep_digits=False, lowercase=False):
     """Passo 4: remove o que não está no vocabulário permitido.
 
     Devolve o texto filtrado e um Counter com quantas vezes cada caractere foi
     descartado (usado nas estatísticas do passo 6).
     """
-    allowed = allowed_chars(keep_digits)
+    allowed = allowed_chars(keep_digits, lowercase)
     kept = []
     discarded = Counter()
     for ch in text:
@@ -134,12 +138,16 @@ def collapse_whitespace(text):
     return text.strip("\n") + "\n"
 
 
-def clean_text(text, keep_digits=False):
-    """Passos 2 a 5 em ordem. Devolve (texto_limpo, Counter_de_descartados)."""
+def clean_text(text, keep_digits=False, lowercase=False):
+    """Passos 2 a 5 em ordem. Devolve (texto_limpo, Counter_de_descartados).
+
+    Por padrão as maiúsculas ficam; `lowercase=True` faz o passo 3 (tudo em minúsculas).
+    """
     text = normalize_newlines(text)
     text = normalize_unicode(text)
-    text = text.lower()
-    text, discarded = filter_allowed_chars(text, keep_digits)
+    if lowercase:
+        text = text.lower()
+    text, discarded = filter_allowed_chars(text, keep_digits, lowercase)
     text = collapse_whitespace(text)
     return text, discarded
 

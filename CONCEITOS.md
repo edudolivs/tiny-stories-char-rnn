@@ -23,22 +23,22 @@ A RNN resume o passado $x_1, \dots, x_{t-1}$ no estado oculto $h_{t-1}$ e devolv
 
 Na posição 3, o modelo vê `l` e deve prever `l`; na posição 4, vê o mesmo `l` e deve prever `o`. Só o estado oculto (que lembra se já passou um `l` antes) permite acertar as duas.
 
-Caractere ou palavra? Nos nossos textos limpos:
+Caractere ou palavra? Nos nossos textos limpos, com maiúsculas (o padrão) e com `--lowercase`:
 
-| Dataset | Símbolos (caracteres) | Palavras distintas |
-|---|---|---|
-| names | 27 | 29.494 (cada nome conta como palavra) |
-| alice | 39 | 2.678 |
-| tinystories (3 MB) | 37 | 7.174 |
+| Dataset | Símbolos (caracteres) | Palavras distintas | Maiúsculas no texto |
+|---|---|---|---|
+| names | 27 / 27 | 29.494 / 29.494 (cada nome conta como palavra) | 0% (o arquivo já vem em minúsculas) |
+| alice | 65 / 39 | 2.962 / 2.678 | 2,6% |
+| tinystories (inteiro, 19 MB) | 65 / 39 | 13.966 / 12.218 | 2,8% |
 
-Por caractere, a saída tem cerca de 40 classes em vez de milhares, e o modelo consegue escrever palavras que nunca viu. O preço é que as sequências ficam umas 5 vezes mais longas e o modelo precisa aprender a soletrar antes de aprender a formar frases.
+Por caractere, a saída tem entre 27 e 65 classes em vez de milhares, e o modelo consegue escrever palavras que nunca viu. O preço é que as sequências ficam umas 5 vezes mais longas e o modelo precisa aprender a soletrar antes de aprender a formar frases.
 
 **Armadilhas comuns.**
 - Esquecer o deslocamento: se o alvo for o próprio caractere da entrada, a perda vai a zero e o modelo não aprende nada útil.
-- Achar que a limpeza não muda o problema: ao passar tudo para minúsculas e descartar símbolos raros, o modelo nunca vai gerar maiúsculas nem dígitos (a menos que se use `--keep-digits`). Em troca, cada classe tem mais exemplos.
-- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$) e 3,66 no alice ($V = 39$). Ver C07.
+- Achar que a limpeza não muda o problema: o que a limpeza descarta, o modelo nunca vai gerar. Sem `--keep-digits` não há dígitos. Com `--lowercase` não há maiúsculas, e em troca cada letra tem mais exemplos e o vocabulário cai de 65 para 39 símbolos. Manter as maiúsculas (o padrão) custa pouco: elas são só 2,8% do TinyStories, e 82% delas estão no começo de uma frase ou linha, onde são fáceis de prever. O E02 mede se vale a pena.
+- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$), 3,66 no alice em minúsculas ($V = 39$) e 4,17 com maiúsculas ($V = 65$). Ver C07. Pela mesma razão, a variante com maiúsculas e a em minúsculas não se comparam pelo bpc de cada uma: o `evaluate.py --fold-case` junta as probabilidades de `a` e `A` para medir as duas no mesmo alvo.
 
-**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text`, no mesmo arquivo.
+**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`.
 
 **Para aprofundar:** Andrej Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`.
 
@@ -52,10 +52,13 @@ $$x_t W_{xh} = (W_{xh})_{i,:}$$
 
 isto é, multiplicar um one-hot por $W_{xh}$ (forma $(V, H)$) apenas seleciona a linha $i$ da matriz. Cada caractere tem a sua linha de $H$ números, que o treino ajusta.
 
-**Exemplo numérico.** O vocabulário do alice tem 39 símbolos, em ordem: `\n`, espaço, `! " ' ( ) , - . : ; ?` (índices 0 a 12) e depois `a` a `z` (índices 13 a 38). Então:
+**Exemplo numérico.** O vocabulário do alice, com maiúsculas, tem 65 símbolos. A ordem é a da tabela ASCII: `\n`, espaço, `! " ' ( ) , - . : ; ?` (índices 0 a 12), `A` a `Z` (13 a 38) e `a` a `z` (39 a 64). Então:
 
-- `encode("hat")` = `[20, 13, 32]` (`h` é a 8ª letra: 13 + 7 = 20).
-- `decode([20, 13, 32])` = `"hat"`.
+- `encode("hat")` = `[46, 39, 58]` (`h` é a 8ª letra minúscula: 39 + 7 = 46).
+- `encode("Hat")` = `[20, 39, 58]`: para o modelo, `H` e `h` são símbolos tão diferentes quanto `h` e `q`.
+- `decode([46, 39, 58])` = `"hat"`.
+
+Na variante `alice-lower.txt` (39 símbolos, sem `A`–`Z`), as minúsculas ocupam os índices 13 a 38 e `encode("hat")` = `[20, 13, 32]`. O mesmo índice 20 é `H` num vocabulário e `h` no outro: um checkpoint só faz sentido com o vocabulário com que foi treinado.
 
 Com um vocabulário de 4 símbolos e $H = 3$:
 
@@ -66,7 +69,7 @@ Num lote com forma $(B, T)$, `one_hot` devolve $(B, T, V)$: um vetor para cada c
 **Armadilhas comuns.**
 - Ordem do vocabulário que muda entre execuções: iterar sobre um `set` de strings não dá sempre a mesma ordem (o hash de strings é aleatório a cada execução do Python). Por isso o vocabulário é `sorted`, e o checkpoint precisa guardar a lista de caracteres junto com os pesos; sem ela, os índices gerados não voltam para as letras certas.
 - Caractere que não está no vocabulário: se o vocabulário for montado só com parte do texto, a validação ou o `--prime` da geração podem ter um caractere que não está nele. `encode` levanta `ValueError` com o caractere em vez de seguir em silêncio. Monte o vocabulário com o texto inteiro, antes de dividir treino e validação.
-- Memória do one-hot: um lote de 32 × 50 com $V = 37$ ocupa 462 KiB em float64, quase todo de zeros. Funciona para o nosso tamanho, mas indexar `W_xh[indices]` dá o mesmo resultado sem montar os vetores.
+- Memória do one-hot: um lote de 32 × 50 com $V = 65$ ocupa 812 KiB em float64 (462 KiB com $V = 37$), quase todo de zeros. Funciona para o nosso tamanho, mas indexar `W_xh[indices]` dá o mesmo resultado sem montar os vetores.
 
 **Onde no código:** `charrnn/text.py` → `Vocabulary.__init__`, `Vocabulary.encode`, `Vocabulary.decode` e `one_hot` (procure por `[C02]`).
 
