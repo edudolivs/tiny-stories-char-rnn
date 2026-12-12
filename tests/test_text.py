@@ -1,13 +1,18 @@
-"""Testes da limpeza de texto (fase 0)."""
+"""Testes de text.py: limpeza (fase 0), vocabulário e encode/decode (fase 1)."""
 
 import unittest
+from pathlib import Path
+
+import numpy as np
 
 from charrnn.text import (
+    Vocabulary,
     allowed_chars,
     clean_text,
     collapse_whitespace,
     filter_allowed_chars,
     normalize_unicode,
+    one_hot,
     replace_end_of_text,
     strip_gutenberg_boilerplate,
     truncate_at_boundary,
@@ -101,6 +106,77 @@ class TestCleanText(unittest.TestCase):
     def test_output_uses_only_allowed_chars(self):
         clean, _ = clean_text("Ünïcödé — «test» 123 #tag @user")
         self.assertTrue(set(clean) <= allowed_chars())
+
+
+class TestVocabulary(unittest.TestCase):
+    def test_chars_are_sorted_and_unique(self):
+        vocab = Vocabulary.from_text("banana")
+        self.assertEqual(vocab.chars, ["a", "b", "n"])
+        self.assertEqual(vocab.size, 3)
+        self.assertEqual(len(vocab), 3)
+
+    def test_same_text_gives_same_indices(self):
+        # a ordem não pode depender da ordem de um set
+        self.assertEqual(Vocabulary.from_text("zyx abc"), Vocabulary.from_text("cba xyz"))
+
+    def test_encode_returns_int_array(self):
+        encoded = Vocabulary.from_text("banana").encode("nab")
+        self.assertEqual(encoded.dtype, np.int64)
+        np.testing.assert_array_equal(encoded, [2, 0, 1])
+
+    def test_decode_accepts_list_and_array(self):
+        vocab = Vocabulary.from_text("banana")
+        self.assertEqual(vocab.decode([1, 0, 2]), "ban")
+        self.assertEqual(vocab.decode(np.array([1, 0, 2])), "ban")
+
+    def test_round_trip(self):
+        text = 'alice said, "oh!"\nthe end.\n'
+        vocab = Vocabulary.from_text(text)
+        self.assertEqual(vocab.decode(vocab.encode(text)), text)
+
+    def test_empty_text(self):
+        vocab = Vocabulary.from_text("abc")
+        self.assertEqual(vocab.encode("").shape, (0,))
+        self.assertEqual(vocab.decode([]), "")
+
+    def test_unknown_char_raises(self):
+        vocab = Vocabulary.from_text("abc")
+        with self.assertRaisesRegex(ValueError, "'z'"):
+            vocab.encode("abz")
+
+
+class TestOneHot(unittest.TestCase):
+    def test_single_index(self):
+        np.testing.assert_array_equal(one_hot(2, 4), [0.0, 0.0, 1.0, 0.0])
+
+    def test_shape_for_a_batch(self):
+        indices = np.array([[0, 1, 2], [3, 3, 0]])  # (B=2, T=3)
+        vectors = one_hot(indices, 4)
+        self.assertEqual(vectors.shape, (2, 3, 4))
+        np.testing.assert_array_equal(vectors.sum(axis=-1), np.ones((2, 3)))
+        np.testing.assert_array_equal(vectors.argmax(axis=-1), indices)
+
+    def test_one_hot_times_matrix_selects_a_row(self):
+        weights = np.arange(12.0).reshape(4, 3)  # (V=4, H=3), como W_xh
+        np.testing.assert_array_equal(one_hot(1, 4) @ weights, weights[1])
+
+
+PROCESSED_DIR = Path("data/processed")
+
+
+class TestRealDatasets(unittest.TestCase):
+    """Critério da fase 1 nos textos limpos de verdade (gerados pelo prepare_data)."""
+
+    def test_round_trip_on_processed_files(self):
+        files = sorted(PROCESSED_DIR.glob("*.txt"))
+        if not files:
+            self.skipTest("nenhum texto em data/processed; rode scripts.prepare_data antes")
+        for path in files:
+            with self.subTest(dataset=path.stem):
+                text = path.read_text(encoding="utf-8")
+                vocab = Vocabulary.from_text(text)
+                self.assertEqual(vocab.decode(vocab.encode(text)), text)
+                self.assertLessEqual(vocab.size, 49)  # 39 símbolos + 10 dígitos
 
 
 if __name__ == "__main__":

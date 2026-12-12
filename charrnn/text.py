@@ -1,12 +1,15 @@
-"""Limpeza de texto: transforma um texto bruto em inglês num texto com vocabulário pequeno.
+"""Texto: limpeza, vocabulário e conversão entre caracteres e índices.
 
-Os passos seguem a ordem do plano (1 a 5); as estatísticas (passo 6) ficam em
-`text_stats`. Vocabulário, encode e decode entram na fase 1.
+Primeira metade: os passos de limpeza do plano (1 a 5) e as estatísticas
+(passo 6, `text_stats`). Segunda metade: `Vocabulary` (encode/decode) e
+`one_hot`.
 """
 
 import string
 import unicodedata
 from collections import Counter
+
+import numpy as np
 
 GUTENBERG_START = "*** START OF"
 GUTENBERG_END = "*** END OF"
@@ -149,3 +152,49 @@ def text_stats(text):
         "vocab_size": len(counts),
         "char_counts": counts,
     }
+
+
+# [C01] Modelagem por caractere: cada caractere do texto limpo é um símbolo do vocabulário
+class Vocabulary:
+    """Lista ordenada de caracteres; a posição de cada caractere é o seu índice."""
+
+    def __init__(self, chars):
+        # [C02] Ordem fixa (sorted): o mesmo texto sempre gera os mesmos índices
+        self.chars = sorted(set(chars))
+        self.char_to_index = {ch: index for index, ch in enumerate(self.chars)}
+
+    @classmethod
+    def from_text(cls, text):
+        """Vocabulário com todos os caracteres distintos que aparecem no texto."""
+        return cls(text)
+
+    @property
+    def size(self):
+        return len(self.chars)
+
+    def __len__(self):
+        return self.size
+
+    def __eq__(self, other):
+        return isinstance(other, Vocabulary) and self.chars == other.chars
+
+    def __repr__(self):
+        return f"Vocabulary({''.join(self.chars)!r})"
+
+    def encode(self, text):
+        """Texto → array 1D de índices inteiros (int64)."""
+        unknown = set(text) - set(self.char_to_index)
+        if unknown:
+            raise ValueError(f"caracteres fora do vocabulário: {sorted(unknown)!r}")
+        return np.array([self.char_to_index[ch] for ch in text], dtype=np.int64)
+
+    def decode(self, indices):
+        """Índices (lista ou array de inteiros) → texto."""
+        return "".join(self.chars[int(index)] for index in indices)
+
+
+# [C02] One-hot: o índice i vira um vetor de tamanho V com 1 na posição i e 0 no resto
+def one_hot(indices, vocab_size):
+    """Índices com forma qualquer S → array float64 de forma S + (vocab_size,)."""
+    indices = np.asarray(indices)
+    return np.eye(vocab_size)[indices]
