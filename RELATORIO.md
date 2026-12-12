@@ -74,7 +74,7 @@ Responsável: Nicole.
 
 - **Decisão que valida:** Orçamento: que tamanho de modelo cabe em 2 h.
 - **Hipótese:** (a preencher)
-- **Variável e valores:** `benchmark.py`: H 128 / 256 / 512 / 1024 × B 1 / 32 / 128, V 37 / 63; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta.
+- **Variável e valores:** `benchmark.py`: H 128 / 256 / 512 / 1024 × B 1 / 32 / 128, V 39 / 65; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta.
 - **Configuração fixa:** (a preencher)
 - **Orçamento:** (a preencher)
 - **Seeds:** (a preencher)

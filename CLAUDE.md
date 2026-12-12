@@ -10,7 +10,7 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, `sampling.py`, `checkpoint.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `generate.py`, o `evaluate.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
+Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, `sampling.py`, `checkpoint.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `generate.py`, o `evaluate.py`, o `benchmark.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
 
 Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
@@ -80,7 +80,8 @@ python -m scripts.evaluate runs/E04-h512-s1 --fold-case  # validação inteira n
 python -m scripts.report E04                             # tabela e curvas de todos os runs E04-*
 python -m scripts.generate runs/E09-final-s1 --prime "Once upon a time" --temperature 0.8 --length 500
 python -m scripts.generate runs/E09-final-s1 --temperature 0.5 1.0 1.5  # mesma seed, uma amostra por temperatura
-python -m scripts.benchmark
+python -m scripts.benchmark                              # grade do E01 (~3 min); --out relatorio/E01-benchmark.csv grava o CSV e um .json com a máquina
+python -m scripts.train --max-minutes 15 --run-name E01-heat-s1  # perda de velocidade com o Air quente: coluna chars_per_s do log.csv
 python -m scripts.check_refs
 ```
 
@@ -207,7 +208,7 @@ Toda decisão do plano que pode ser medida vira um experimento, e todos entram n
 
 | ID | Decisão que valida | Valores | Seeds | Runs | Responsável |
 |---|---|---|---|---|---|
-| E01 | Orçamento: que tamanho de modelo cabe em 2 h | `benchmark.py`: H 128/256/512/1024 × B 1/32/128, V 37/63; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta | — | — | Eduardo (o `benchmark.py` é da Nicole) |
+| E01 | Orçamento: que tamanho de modelo cabe em 2 h | `benchmark.py`: H 128/256/512/1024 × B 1/32/128, V 39/65 (o TinyStories em minúsculas e com maiúsculas); mais um run de 15 min para medir a perda de velocidade quando o Air esquenta | — | — | Eduardo (o `benchmark.py` é da Nicole) |
 | E02 | Maiúsculas × minúsculas | `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras | 2 | 4 | Eduardo |
 | E03 | Tamanho do texto de treino | `--train-chars` 1M / 3M / 10M / tudo | 1 | 4 | Eduardo |
 | E04 | Tamanho da rede | `--hidden-size` 128 / 256 / 512 / 1024 | 1 | 4 | Eduardo |
