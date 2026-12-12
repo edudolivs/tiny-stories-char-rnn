@@ -11,6 +11,7 @@ from pathlib import Path
 
 from scripts.report import (
     axis_ticks,
+    format_config_value,
     format_count,
     format_table,
     load_group,
@@ -181,6 +182,12 @@ class TestTable(ReportTestCase):
         markdown = self.run_report()
         _, rows = table_rows(markdown)
         self.assertEqual(rows[0][1:], ["—"] * 5)
+
+    def test_counts_use_the_same_format_in_every_run(self):
+        # num_params de 7643 e de 23.5 mil saem os dois em k; hidden_size continua como está
+        self.assertEqual(format_config_value({"num_params": 7643}, "num_params"), "7,64 k")
+        self.assertEqual(format_config_value({"num_params": 23_461}, "num_params"), "23,5 k")
+        self.assertEqual(format_config_value({"hidden_size": 1024}, "hidden_size"), "1024")
 
     def test_format_count(self):
         self.assertEqual(format_count(604_000_000), "604 M")
