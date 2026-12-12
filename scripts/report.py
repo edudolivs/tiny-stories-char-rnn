@@ -167,9 +167,11 @@ def bpc(loss):
 
 
 def summary_cell(run, key, formatter):
-    """Uma chave do summary.json formatada, ou '—' se o run não a tem."""
+    """Uma chave do summary.json formatada, ou '—' se o run não a tem (ou se é NaN/inf)."""
     value = run["summary"].get(key)
-    return MISSING if value is None else formatter(value)
+    if value is None or (isinstance(value, float) and not math.isfinite(value)):
+        return MISSING
+    return formatter(value)
 
 
 def table_columns(runs):
@@ -328,12 +330,21 @@ def tick_labels(ticks, step):
 # ---------------------------------------------------------------- SVG
 
 
+def is_finite_number(value):
+    """True para números de verdade; False para None, NaN e ±inf."""
+    return value is not None and math.isfinite(value)
+
+
 def curve_points(run, x_column, x_divisor):
-    """Pontos (x, bpc de validação) do log.csv de um run."""
+    """Pontos (x, bpc de validação) do log.csv de um run.
+
+    Linhas com NaN ou inf (run que divergiu, stop_reason "diverged") ficam de
+    fora: no SVG, "nan" invalida a polyline, e min()/max() com NaN quebram os eixos.
+    """
     return [
         (row[x_column] / x_divisor, bpc(row["val_loss"]))
         for row in run["log"]
-        if row.get(x_column) is not None and row.get("val_loss") is not None
+        if is_finite_number(row.get(x_column)) and is_finite_number(row.get("val_loss"))
     ]
 
 

@@ -248,6 +248,56 @@ class TestCharts(ReportTestCase):
         polyline = self.parse_svg("E04-val-time.svg").find(f"{SVG_NAMESPACE}polyline")
         self.assertEqual(len(polyline.get("points").split()), 2)
 
+    def write_diverged_group(self):
+        """E06 com um run normal e dois que divergiram (stop_reason "diverged")."""
+        diverged_summary = {
+            "best_val_loss": float("nan"), "best_step": None, "best_elapsed_s": None,
+            "steps": 600, "elapsed_s": 70, "chars_seen": 960_000,
+            "epochs": 0.06, "mean_chars_per_s": 84_000, "stop_reason": "diverged",
+        }
+        # vem primeiro na ordem natural e já começa com NaN: quebrava data_range e nice_step
+        write_run(self.runs_dir, "E06-adam0.001-s1", {"learning_rate": 0.001},
+                  log_rows=[(500, 60, 800_000, 0.05, "nan", "nan", 84_000),
+                            (600, 70, 960_000, 0.06, "inf", "inf", 84_000)],
+                  summary=diverged_summary)
+        write_run(self.runs_dir, "E06-adam0.002-s1")
+        # diverge depois de uma avaliação boa: a polyline saía com "nan" nas coordenadas
+        write_run(self.runs_dir, "E06-adam0.005-s1", {"learning_rate": 0.005},
+                  log_rows=[(500, 60, 800_000, 0.05, 2.0, 2.1, 84_000),
+                            (600, 70, 960_000, 0.06, "nan", "nan", 84_000)],
+                  summary=dict(diverged_summary, best_val_loss=2.1, best_step=500, best_elapsed_s=60))
+
+    def test_diverged_runs_give_finite_svg_coordinates(self):
+        self.write_diverged_group()
+        self.run_report("E06")
+        for name in ("E06-val-chars.svg", "E06-val-time.svg"):
+            root = self.parse_svg(name)
+            polylines = root.findall(f"{SVG_NAMESPACE}polyline")
+            # o run só com NaN/inf não tem pontos: fica só na legenda, como "(sem pontos)"
+            self.assertEqual(len(polylines), 2)
+            for polyline in polylines:
+                for coordinate in polyline.get("points").replace(",", " ").split():
+                    self.assertTrue(math.isfinite(float(coordinate)), f"{name}: {coordinate}")
+            texts = [element.text for element in root.iter(f"{SVG_NAMESPACE}text")]
+            self.assertIn("E06-adam0.001-s1 (sem pontos)", texts)
+            for text in texts:
+                self.assertNotIn("nan", text.lower())
+
+    def test_diverged_run_keeps_only_finite_points(self):
+        self.write_diverged_group()
+        self.run_report("E06")
+        root = self.parse_svg("E06-val-time.svg")
+        point_counts = sorted(len(p.get("points").split()) for p in root.findall(f"{SVG_NAMESPACE}polyline"))
+        self.assertEqual(point_counts, [1, 2])  # adam0.005: só a avaliação antes do NaN
+
+    def test_nan_in_summary_shows_as_missing(self):
+        self.write_diverged_group()
+        header, rows = table_rows(self.run_report("E06"))
+        best = header.index("melhor bpc (trecho)")
+        cells = {row[0]: row for row in rows}
+        self.assertEqual(cells["E06-adam0.001-s1"][best], "—")
+        self.assertNotIn("nan", " ".join(" ".join(row) for row in rows).lower())
+
 
 class TestAxis(unittest.TestCase):
     def test_round_ticks_cover_the_range(self):
