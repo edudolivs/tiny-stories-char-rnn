@@ -367,6 +367,41 @@ No começo de cada passada o estado volta a zero: a linha $b$ recomeça no iníc
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10; Williams e Peng, *An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories* (1990), a origem do BPTT truncado; o gist `min-char-rnn.py` de Karpathy, que leva `hprev` de uma sequência para a seguinte e o zera ao voltar ao início do texto.
 
+## C10 — Gradientes que explodem ou desaparecem
+
+**Intuição.** No backward (C08), o gradiente que sai da perda do passo $t$ e volta até um estado $k$ passos antes atravessa $k$ vezes a mesma operação: multiplica pela derivada da tanh e por $W_{hh}^{\top}$. É como multiplicar um número por $0{,}5$ ou por $2$ cinquenta vezes seguidas: dá $10^{-15}$ ou $10^{15}$, quase nunca algo perto de 1. Se o produto encolhe, o gradiente **desaparece**: caracteres distantes não recebem sinal, e a rede não aprende a lembrar deles. Se cresce, o gradiente **explode**: um passo do otimizador joga os pesos longe e a perda salta ou vira `nan`.
+
+**Fórmulas.** Com $h_t = \tanh(a_t)$ e $a_t = x_t W_{xh} + h_{t-1} W_{hh} + b_h$, um passo para trás é
+
+$$\frac{\partial L}{\partial h_{t-1}} \ni \frac{\partial L}{\partial h_t}\, \text{diag}(1 - h_t^2)\, W_{hh}^{\top}$$
+
+e, de $k$ passos de distância,
+
+$$\frac{\partial h_t}{\partial h_{t-k}} = \prod_{j=t-k+1}^{t} \text{diag}(1 - h_j^2)\, W_{hh}^{\top}$$
+
+Como $0 < 1 - h^2 \le 1$, a tanh só encolhe. Quem decide é $W_{hh}$: se o raio espectral $\rho$ (maior autovalor em módulo) é menor que 1, a norma do produto cai como $\rho^k$ (desaparece com certeza); se é maior que 1, ela *pode* crescer como $\rho^k$ (Pascanu et al., 2013: $\rho > 1$ é necessário para explodir, mas não suficiente, porque a tanh saturada também encolhe).
+
+**Exemplo numérico.** $V = 37$, $H = 128$, $W_{hh}$ de Glorot (seed 1) multiplicada por um fator $c$, 100 caracteres aleatórios a partir de $h_0 = 0$. Partindo de um gradiente de norma 1 em $h_{100}$, a norma depois de voltar $k$ passos:
+
+| $c$ | raio de $W_{hh}$ | $\lvert h \rvert > 0{,}99$ | $k = 1$ | $k = 10$ | $k = 25$ | $k = 50$ | $k = 100$ |
+|---|---|---|---|---|---|---|---|
+| 0,5 | 0,51 | 0% | 0,49 | $9{,}0 \cdot 10^{-4}$ | $1{,}8 \cdot 10^{-8}$ | $6{,}5 \cdot 10^{-16}$ | $10^{-30}$ |
+| 1 (Glorot) | 1,03 | 0% | 0,93 | 0,53 | 0,13 | 0,029 | 0,0026 |
+| 2 | 2,05 | 6% | 1,3 | 6,0 | 81 | $9{,}2 \cdot 10^{3}$ | $7{,}5 \cdot 10^{7}$ |
+| 4 | 4,11 | 45% | 1,4 | 50 | $4{,}6 \cdot 10^{4}$ | $8{,}6 \cdot 10^{8}$ | $10^{18}$ |
+
+Com Glorot (C12) o gradiente ainda desaparece, mas devagar: chega a ~3% em 50 passos, o `seq_length` da base. Com $c = 4$, quase metade das unidades está saturada e mesmo assim o gradiente explode. É por isso que a inicialização mira raio ≈ 1, que o otimizador corta os picos (C11) e que o E05 mede se vale voltar 25, 50 ou 100 passos.
+
+**Armadilhas comuns.**
+- Achar que o clipping resolve o desaparecimento: o clipping (C11) só corta o que é grande demais; não aumenta o que é pequeno demais. A RNN simples continua sem aprender dependências longas, e é esse o problema que a LSTM resolve (fora do escopo).
+- Confundir explosão com taxa de aprendizado alta: as duas dão perda que salta ou `nan`. Uma forma de separar é olhar a norma do gradiente antes do clipping; se ela varia em ordens de grandeza de um passo para outro, o problema é explosão.
+- Medir só no começo do treino: o raio de $W_{hh}$ muda durante o treino. Uma rede que começa estável pode passar a explodir depois de alguns milhares de passos.
+- Aumentar `seq_length` esperando memória mais longa: com o gradiente caindo a ~3% em 50 passos, os passos extras contribuem pouco para o aprendizado e custam tempo (C09).
+
+**Onde no código:** `charrnn/rnn.py` → `BatchedRNN.backward` (procure por `[C10]`): a linha que multiplica o gradiente por $W_{hh}^{\top}$ a cada passo para trás. O remédio para a explosão está em `charrnn/optim.py` → `clip_gradients` (C11).
+
+**Para aprofundar:** Pascanu, Mikolov e Bengio, *On the difficulty of training recurrent neural networks* (2013), seções 2 e 3; Goodfellow, Bengio e Courville, *Deep Learning*, seção 10.7 (o desafio das dependências de longo prazo).
+
 ## C11 — Clipping de gradiente
 
 **Intuição.** Na RNN, o gradiente atravessa a mesma matriz `W_hh` uma vez por passo de tempo. Às vezes isso multiplica o gradiente até ele ficar enorme (ver C10), e um único passo gigante joga os pesos longe de tudo o que já foi aprendido: a perda dá um salto e pode virar `nan`. O clipping põe um teto: nenhum componente do gradiente passa de `clip` em valor absoluto. Gradientes normais não mudam; só os picos são cortados.
@@ -447,6 +482,60 @@ Média de 20 seeds com $V = 37$, $H = 128$: $\sigma = 0{,}342$, excesso previsto
 **Onde no código:** `charrnn/rnn.py` → `glorot_uniform` e `init_params` (procure por `[C12]`).
 
 **Para aprofundar:** Xavier Glorot e Yoshua Bengio, *Understanding the difficulty of training deep feedforward neural networks* (AISTATS 2010), seção 4.2.1 e a equação 16 ("inicialização normalizada"); Goodfellow, Bengio e Courville, *Deep Learning*, seção 8.4 (estratégias de inicialização).
+
+## C13 — Checagem numérica de gradiente
+
+**Intuição.** O backward (C08) é a parte mais fácil de errar e a mais difícil de perceber: um gradiente errado quase sempre ainda roda, e a perda às vezes até cai. A checagem numérica compara o gradiente analítico com a definição de derivada: mexe um peso um pouquinho para cima e para baixo, roda o forward e vê quanto a perda mudou. Se os dois concordam em todos os pesos, o backward está certo. É uma prova que não depende de nenhuma outra biblioteca.
+
+**Fórmulas.** Diferença **centrada**, para cada componente $w$ de cada parâmetro:
+
+$$\frac{\partial L}{\partial w} \approx \frac{L(w + \varepsilon) - L(w - \varepsilon)}{2\varepsilon}$$
+
+Pela série de Taylor, o erro é $O(\varepsilon^2)$; na diferença para um lado só, $(L(w + \varepsilon) - L(w))/\varepsilon$, é $O(\varepsilon)$. Mas $\varepsilon$ pequeno demais também é ruim: $L(w + \varepsilon)$ e $L(w - \varepsilon)$ ficam tão parecidos que a subtração perde dígitos de ponto flutuante (o erro de arredondamento cresce como $10^{-16}/\varepsilon$). Em float64, $\varepsilon \approx 10^{-5}$ equilibra os dois.
+
+Para comparar, usamos o erro relativo de cada parâmetro inteiro:
+
+$$\text{erro} = \frac{\lVert g_{\text{analítico}} - g_{\text{numérico}} \rVert}{\lVert g_{\text{analítico}} \rVert + \lVert g_{\text{numérico}} \rVert}$$
+
+O erro absoluto não serve: $10^{-6}$ é ótimo para um gradiente de tamanho 1 e péssimo para um de tamanho $10^{-6}$. O critério do projeto é erro < $10^{-5}$ em todos os parâmetros, nas duas classes.
+
+**Exemplo numérico.** No exemplo da C08 (tudo escalar), o gradiente analítico de $W_{hh}$ é $-0{,}24863584$:
+
+| $\varepsilon$ | centrada | um lado só |
+|---|---|---|
+| $10^{-1}$ | $-0{,}248409$ | $-0{,}244153$ |
+| $10^{-3}$ | $-0{,}24863582$ | $-0{,}24859319$ |
+| $10^{-5}$ | $-0{,}2486358433$ | $-0{,}2486354170$ |
+
+Na `BatchedRNN` com $V = 5$, $H = 4$, $B = 2$, $T = 4$, o erro relativo em $W_{hh}$ conforme $\varepsilon$:
+
+| $\varepsilon$ | $10^{-2}$ | $10^{-4}$ | $10^{-5}$ | $10^{-7}$ | $10^{-9}$ |
+|---|---|---|---|---|---|
+| centrada | $1{,}8 \cdot 10^{-5}$ | $1{,}8 \cdot 10^{-9}$ | $7{,}3 \cdot 10^{-11}$ | $1{,}0 \cdot 10^{-8}$ | $7{,}8 \cdot 10^{-7}$ |
+| um lado só | $3{,}7 \cdot 10^{-3}$ | $3{,}7 \cdot 10^{-5}$ | $3{,}7 \cdot 10^{-6}$ | $4{,}1 \cdot 10^{-8}$ | $2{,}2 \cdot 10^{-6}$ |
+
+O mínimo fica em $\varepsilon = 10^{-5}$ para a centrada; abaixo disso, o arredondamento domina. Com $\varepsilon = 10^{-5}$, os testes dão erros entre $4 \cdot 10^{-11}$ e $1{,}3 \cdot 10^{-10}$ em todos os parâmetros das duas classes, cinco ordens de grandeza abaixo do critério.
+
+A checagem também precisa reprovar o que está errado. Dois erros que rodam sem erro de forma:
+
+| backward com o erro | erro em $W_{hh}$ | erro em $W_{xh}$ |
+|---|---|---|
+| gradiente de $W_{hh}$ transposto (C08) | 0,46 | $9 \cdot 10^{-11}$ |
+| `+=` no lugar de `np.add.at` com caractere repetido (C17) | $7 \cdot 10^{-11}$ | 0,34 |
+
+O gradcheck aponta qual parâmetro está errado, e os outros continuam passando.
+
+**Armadilhas comuns.**
+- Checar com a rede grande: o custo é dois forwards por peso. Com $V = 65$ e $H = 512$ são ~330 mil pesos e ~660 mil forwards. Use $V$, $H$ e $T$ de um dígito; um erro de conta aparece em qualquer tamanho.
+- Usar float32: o arredondamento sobe para ~$10^{-7}$ e nenhum $\varepsilon$ chega a $10^{-5}$ com folga. Tudo no projeto é float64.
+- Deixar o peso alterado: perturbar e não restaurar contamina a checagem dos pesos seguintes. `numerical_gradient` volta cada peso ao valor original.
+- Testar só com entradas sem repetição: o erro do `+=` com índices repetidos (C17) só aparece quando o mesmo caractere entra duas vezes no lote. Os testes repetem caracteres de propósito.
+- Checar com clipping, dropout ou qualquer coisa que não seja a perda pura: o gradcheck compara a derivada da função que o forward calcula. Por isso o `backward` não faz clipping (C11).
+- Unidades saturadas ($\lvert h \rvert \approx 1$): perto dos cantos da tanh a função muda de curvatura rápido e o erro sobe sem ser um bug. Pesos de Glorot (C12) e $h_{\text{prev}}$ em $[-0{,}5;\ 0{,}5]$ evitam isso.
+
+**Onde no código:** `tests/test_gradcheck.py` → `numerical_gradient`, `relative_error` e `gradcheck` (procure por `[C13]`); as classes `TestSingleRNN` e `TestBatchedRNN` aplicam o critério, e `TestGradcheckCatchesBugs` mostra a checagem reprovando os dois erros.
+
+**Para aprofundar:** Stanford CS231n, notas *Neural Networks Part 3*, seção "Gradient checks"; Goodfellow, Bengio e Courville, *Deep Learning*, seção 11.5 (estratégias de depuração).
 
 ## C14 — Otimizadores: SGD → Adagrad → Adam
 
@@ -534,3 +623,48 @@ O modelo decora o treino (perda 0) já no passo 400, e a validação piora a par
 **Onde no código:** `scripts/train.py` → `train_loop`, função interna `log_evaluation` (procure por `[C15]`), que mede a validação, escreve o log e chama o gancho que salva `best.npz` quando a perda de validação melhora.
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 5.2 (capacidade, overfitting e underfitting) e seção 7.8 (parada antecipada).
+
+## C17 — Mini-batches: o que muda nas formas das matrizes
+
+**Intuição.** A `SingleRNN` processa uma sequência por vez: a cada passo, um vetor $h$ de forma $(H,)$ vezes a matriz $W_{hh}$. Com lotes, $B$ sequências independentes andam juntas: os $B$ estados viram as linhas de uma matriz $(B, H)$, e o mesmo produto $(B, H) \cdot (H, H)$ faz os $B$ passos de uma vez. As fórmulas não mudam (é a convenção de vetores-linha que permite isso: cada linha é um exemplo). O que muda é a velocidade: um produto de matrizes grande aproveita muito melhor a CPU que $B$ produtos pequenos.
+
+**Fórmulas.** As mesmas da C05 e da C08, com uma linha por sequência do lote:
+
+| Grandeza | `SingleRNN` | `BatchedRNN` |
+|---|---|---|
+| entradas, alvos | $(T,)$ | $(B, T)$ |
+| $x_t W_{xh}$ (linha de $W_{xh}$ pelo índice) | $(H,)$ | $(B, H)$ |
+| $h_t$ | $(H,)$ | $(B, H)$ |
+| logits, probabilidades | $(T, V)$ | $(B, T, V)$ |
+| perda | média de $T$ termos | média de $B \cdot T$ termos |
+| $\delta z = (p - y)/N$ | $N = T$ | $N = B \cdot T$ |
+
+Os pesos e os gradientes têm a mesma forma nas duas classes. A soma sobre o tempo que a `SingleRNN` faz com `+=` a cada passo vira, na `BatchedRNN`, uma soma sobre o lote **e** o tempo, que é um produto de matrizes com as $B \cdot T$ linhas empilhadas:
+
+$$\frac{\partial L}{\partial W_{hy}} = \sum_{b,t} h_{b,t}^{\top}\, \delta z_{b,t} = H_{\text{emp}}^{\top}\, \delta Z_{\text{emp}}, \qquad H_{\text{emp}}\ (B T, H),\ \ \delta Z_{\text{emp}}\ (B T, V)$$
+
+e o mesmo para $W_{hh}$ (com os $h_{t-1}$) e para os vieses (soma das linhas). Como a perda é a média sobre $B \cdot T$ caracteres, o gradiente do lote é a **média** dos gradientes de cada linha, e não a soma: dobrar $B$ não dobra o passo do otimizador.
+
+Só o laço no tempo continua: $h_t$ depende de $h_{t-1}$. A camada de saída não depende do passo anterior, então a `BatchedRNN` calcula os logits de todos os passos num produto só, $(B, T, H) \cdot (H, V)$, depois do laço.
+
+**Exemplo numérico.** Base do projeto: $B = 32$, $T = 50$, $V = 65$, $H = 512$. Por passo de treino, o forward faz 50 produtos $(32, 512) \cdot (512, 512)$ e um $(1600, 512) \cdot (512, 65)$; o backward, os mesmos ao contrário, mais os produtos $(512, 1600) \cdot (1600, 512)$ de $W_{hh}$ e $(512, 1600) \cdot (1600, 65)$ de $W_{hy}$.
+
+Velocidade de forward + backward, medida no MacBook Air M4 (caracteres por segundo, $V = 65$, $T = 50$, 3 s por configuração):
+
+| $H$ | `SingleRNN` | `BatchedRNN` $B = 1$ | $B = 32$ | $B = 128$ |
+|---|---|---|---|---|
+| 128 | 31 mil | 96 mil | 415 mil | 410 mil |
+| 512 | 5,4 mil | 36 mil | 84 mil | 85 mil |
+
+Já com $B = 1$ a `BatchedRNN` é 3 a 7 vezes mais rápida que a `SingleRNN`, porque faz a camada de saída e os gradientes de $W_{hh}$ e $W_{hy}$ em produtos grandes em vez de um produto externo por passo. Com $B = 32$ o ganho chega a 13–16 vezes. De 32 para 128 quase não muda: a CPU já está ocupada. Essas medidas são preliminares; o E01 as refaz com mais tempo e o E07 vê se o lote maior aprende melhor por caractere.
+
+**Armadilhas comuns.**
+- `grads["W_xh"][inputs] += d` com índices repetidos: o NumPy faz a leitura, a soma e a escrita de uma vez, e um índice que aparece duas vezes recebe só uma das contribuições. No lote, o mesmo caractere aparece muitas vezes (espaço, `e`). É preciso `np.add.at(grads["W_xh"], inputs.reshape(-1), d)`, que soma de verdade. Só o gradcheck (C13) pega esse erro.
+- Somar em vez de tirar a média: dividir por $T$ e esquecer o $B$ deixa o gradiente $B$ vezes maior, e a taxa de aprendizado da base deixa de servir.
+- Misturar os eixos: $(B, T)$ e $(T, B)$ dão o mesmo número de elementos, e um `reshape` errado embaralha as sequências sem erro de forma. Aqui o lote é sempre o primeiro eixo, como em `iterate_batches`.
+- Esperar que as linhas conversem: cada linha é uma sequência independente, com seu próprio estado. Elas só se juntam na perda média e nos gradientes. Um lote não é uma sequência mais longa.
+- Esquecer o estado na troca de tamanho do lote: o estado levado adiante (C09) tem forma $(B, H)$. Na validação, que roda uma sequência só, o `train.py` passa $(1, T)$ e $(1, H)$.
+
+**Onde no código:** `charrnn/rnn.py` → `BatchedRNN.step`, `BatchedRNN.forward` e `BatchedRNN.backward` (procure por `[C17]`). Os testes `tests/test_batched_rnn.py` conferem que cada linha do lote é uma `SingleRNN` e que o gradiente do lote é a média das linhas.
+
+**Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 8.1.3 (algoritmos com mini-batches); documentação do NumPy sobre `numpy.ufunc.at` (por que a indexação com `+=` não acumula índices repetidos).
