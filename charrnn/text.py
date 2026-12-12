@@ -105,10 +105,11 @@ def join_stories(text, max_chars=None):
 
 
 def truncate_at_boundary(text, max_chars):
-    """Passo 1 (TinyStories): corta em max_chars sem deixar uma história pela metade.
+    """Passo 1 (Gutenberg e textos sem formato especial): corta em max_chars.
 
-    Recua até a última linha em branco antes do limite; se não houver nenhuma,
-    corta exatamente em max_chars.
+    Recua até a última linha em branco antes do limite, para não partir um
+    parágrafo; se não houver nenhuma, corta exatamente em max_chars. O
+    TinyStories usa join_stories, que corta no fim de uma história.
     """
     if max_chars is None or len(text) <= max_chars:
         return text

@@ -29,6 +29,14 @@ class TestProcessedPath(unittest.TestCase):
                          Path("data/processed/tinystories-lower.txt"))
 
 
+class TestTargetVocabSize(unittest.TestCase):
+    def test_digits_raise_the_target_of_both_variants(self):
+        self.assertEqual(prepare_data.target_vocab_size(lowercase=False, keep_digits=False), 65)
+        self.assertEqual(prepare_data.target_vocab_size(lowercase=False, keep_digits=True), 75)
+        self.assertEqual(prepare_data.target_vocab_size(lowercase=True, keep_digits=False), 40)
+        self.assertEqual(prepare_data.target_vocab_size(lowercase=True, keep_digits=True), 50)
+
+
 class TestFormatStep(unittest.TestCase):
     def test_tinystories_is_cut_at_the_end_of_a_story(self):
         # a história B tem uma linha em branco no meio: cortar ali deixaria meia história

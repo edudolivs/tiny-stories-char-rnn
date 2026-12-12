@@ -31,6 +31,7 @@ PROCESSED_DIR = Path("data/processed")
 
 # vocabulário esperado de cada variante, sem dígitos (ver allowed_chars)
 TARGET_VOCAB_SIZE = {"lower": 40, "upper": 65}
+NUM_DIGITS = 10
 DOWNLOAD_TIMEOUT_S = 60
 
 
@@ -105,6 +106,12 @@ def processed_path_for(dataset, lowercase):
     return PROCESSED_DIR / f"{dataset}{suffix}.txt"
 
 
+def target_vocab_size(lowercase, keep_digits):
+    """Meta do aviso de vocabulário: depende da caixa e dos dígitos."""
+    target = TARGET_VOCAB_SIZE["lower" if lowercase else "upper"]
+    return target + NUM_DIGITS if keep_digits else target
+
+
 def print_stats(raw_text, clean, discarded, target_vocab_size):
     """Passo 6: imprime tamanho, vocabulário, frequências e descartes."""
     stats = text_stats(clean)
@@ -164,8 +171,7 @@ def main(argv=None):
     processed_path.write_text(clean, encoding="utf-8")
     print(f"Texto limpo salvo em {processed_path}")
 
-    target = TARGET_VOCAB_SIZE["lower" if args.lowercase else "upper"]
-    print_stats(raw_text, clean, discarded, target)
+    print_stats(raw_text, clean, discarded, target_vocab_size(args.lowercase, args.keep_digits))
 
 
 if __name__ == "__main__":
