@@ -17,6 +17,7 @@ import numpy as np
 from charrnn.text import Vocabulary
 
 PARAM_PREFIX = "param_"
+BEST_CHECKPOINT = "best.npz"  # nome do checkpoint dentro da pasta do run
 
 
 def save_checkpoint(path, params, vocab, config):
@@ -47,3 +48,28 @@ def load_checkpoint(path):
         vocab = Vocabulary(data["vocab_chars"].tolist())
         config = json.loads(str(data["config_json"]))
     return params, vocab, config
+
+
+def find_checkpoint(path):
+    """Pasta de um run → o seu best.npz; um arquivo é devolvido como está."""
+    path = Path(path)
+    if path.is_dir():
+        path = path / BEST_CHECKPOINT
+    if not path.is_file():
+        raise FileNotFoundError(f"checkpoint não encontrado: {path}")
+    return path
+
+
+def load_model(path, model_class):
+    """Checkpoint → (modelo da classe pedida com os pesos salvos, vocab, config).
+
+    `model_class` é a `SingleRNN` ou a `BatchedRNN`: as duas usam os mesmos parâmetros,
+    então um checkpoint salvo por uma serve à outra. `path` pode ser a pasta do run.
+    """
+    params, vocab, config = load_checkpoint(find_checkpoint(path))
+    vocab_size, hidden_size = params["W_xh"].shape
+    if vocab_size != vocab.size:
+        raise ValueError(f"checkpoint inconsistente: W_xh tem {vocab_size} linhas e o vocabulário {vocab.size}")
+    model = model_class(vocab_size, hidden_size)
+    model.params = params
+    return model, vocab, config

@@ -38,7 +38,7 @@ Por caractere, a saída tem entre 27 e 65 classes em vez de milhares, e o modelo
 - Achar que a limpeza não muda o problema: o que a limpeza descarta, o modelo nunca vai gerar. Sem `--keep-digits` não há dígitos. Com `--lowercase` não há maiúsculas, e em troca cada letra tem mais exemplos e o vocabulário cai de 65 para 39 símbolos. Manter as maiúsculas (o padrão) custa pouco: elas são só 2,8% do TinyStories, e 82% delas estão no começo de uma frase ou linha, onde são fáceis de prever. O E02 mede se vale a pena.
 - Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$), 3,66 no alice em minúsculas ($V = 39$) e 4,17 com maiúsculas ($V = 65$). Ver C07. Pela mesma razão, a variante com maiúsculas e a em minúsculas não se comparam pelo bpc de cada uma: o `evaluate.py --fold-case` junta as probabilidades de `a` e `A` para medir as duas no mesmo alvo.
 
-**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`.
+**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`. A comparação sem caixa está em `scripts/evaluate.py` → `case_folding` e `folded_loss_sum` (também `[C01]`).
 
 **Para aprofundar:** Andrej Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`.
 
