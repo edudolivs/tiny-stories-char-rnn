@@ -4,8 +4,8 @@ Uso (a partir da raiz do repositório):
     python -m scripts.train --data data/processed/names.txt --batch-size 1 --run-name dev-names-s1
     python -m scripts.train --hidden-size 512 --max-minutes 20 --run-name E04-h512-s1
 
-A pasta runs/<run-name>/ recebe config.json, log.csv, summary.json e, quando
-existirem charrnn/checkpoint.py e charrnn/sampling.py, best.npz e samples.txt.
+A pasta runs/<run-name>/ recebe config.json, log.csv, summary.json, best.npz e
+samples.txt.
 O formato de cada arquivo está em "Contratos para experimentos" no CLAUDE.md.
 
 Com --batch-size 1 o modelo é a SingleRNN; com lotes maiores, a BatchedRNN.
@@ -24,8 +24,10 @@ from pathlib import Path
 import numpy as np
 
 from charrnn.batches import iterate_batches, train_val_split
+from charrnn.checkpoint import save_checkpoint
 from charrnn.optim import SGD, Adagrad, Adam, clip_gradients
 from charrnn.rnn import BatchedRNN, SingleRNN, count_params
+from charrnn.sampling import sample
 from charrnn.text import Vocabulary
 
 OPTIMIZERS = {"sgd": SGD, "adagrad": Adagrad, "adam": Adam}
@@ -253,26 +255,16 @@ def format_log_value(value):
     return str(value)
 
 
-# ---------------------------------------------------------------- ganchos da Nicole
+# ---------------------------------------------------------------- checkpoint e amostras
 
 
 def make_checkpoint_hook(run_dir, model, vocab, config):
-    """Salva best.npz com charrnn.checkpoint.save_checkpoint, se o módulo já existir."""
-    try:
-        from charrnn.checkpoint import save_checkpoint
-    except ImportError:
-        print("Aviso: charrnn/checkpoint.py ainda não existe; best.npz não será salvo.")
-        return None
+    """Função sem argumentos que salva os pesos atuais em best.npz."""
     return lambda: save_checkpoint(Path(run_dir) / "best.npz", model.params, vocab, config)
 
 
 def make_sample_hook(model, vocab, seed):
-    """Gera uma amostra com charrnn.sampling.sample, se o módulo já existir."""
-    try:
-        from charrnn.sampling import sample
-    except ImportError:
-        print("Aviso: charrnn/sampling.py ainda não existe; samples.txt não será escrito.")
-        return None
+    """Função que gera a amostra do passo `step`, com uma seed diferente a cada passo."""
     return lambda step: sample(model, vocab, SAMPLE_LENGTH, temperature=1.0, seed=seed + step)
 
 
