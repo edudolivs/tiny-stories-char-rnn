@@ -147,6 +147,51 @@ Em escala real, com o treino do alice (~130,5 mil caracteres), $B = 32$ e $T = 5
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10; o gist `min-char-rnn.py` de Karpathy faz o mesmo com um fluxo só ($B = 1$): anda pelo texto de `seq_length` em `seq_length` e leva `hprev` de uma sequência para a seguinte.
 
+## C05 — Equações da RNN (recorrência, tanh)
+
+**Intuição.** Para prever o próximo caractere, o modelo precisa lembrar do que já leu. A RNN guarda essa memória num vetor de $H$ números, o estado oculto $h$. A cada caractere, ela mistura o caractere novo com o estado anterior, passa o resultado pela tanh e obtém o estado novo. A partir do estado novo, uma camada linear dá os logits do próximo caractere (que a softmax de C06 transforma em probabilidades). Os mesmos pesos são usados em todas as posições: a rede é uma única função aplicada de novo a cada caractere, alimentada pela própria saída.
+
+**Fórmulas.** Na convenção de vetores-linha do projeto, com $x_t$ o one-hot do caractere $t$ (C02):
+
+$$h_t = \tanh\!\left(x_t W_{xh} + h_{t-1} W_{hh} + b_h\right) \qquad\qquad z_t = h_t W_{hy} + b_y$$
+
+| Símbolo | Forma | Papel |
+|---|---|---|
+| $x_t$ | $(V,)$ | caractere de entrada (one-hot) |
+| $h_{t-1}, h_t$ | $(H,)$ | estado anterior e estado novo |
+| $W_{xh}$ | $(V, H)$ | entrada → estado; $x_t W_{xh}$ é a linha do caractere |
+| $W_{hh}$ | $(H, H)$ | estado anterior → estado novo (a recorrência) |
+| $W_{hy}$ | $(H, V)$ | estado → logits |
+| $b_h$, $b_y$ | $(H,)$, $(V,)$ | vieses |
+| $z_t$ | $(V,)$ | logits do caractere $t+1$ |
+
+Como $x_t$ é one-hot, $x_t W_{xh}$ é só a linha de $W_{xh}$ do caractere, e o código escreve `W_xh[char_idx]`. Com $V = 37$ e $H = 128$, são $37 \cdot 128 + 128 \cdot 128 + 128 \cdot 37 + 128 + 37 = 25.981$ parâmetros, e mais da metade deles está em $W_{hh}$.
+
+A tanh espreme cada componente para o intervalo $(-1, 1)$. Sem ela, $h_t$ seria uma função linear de todo o passado e poderia crescer sem limite a cada passo; com ela, o estado fica limitado e a rede consegue representar relações não lineares. Perto de 0 a tanh é quase a identidade ($\tanh a \approx a$), e para $|a|$ grande ela satura em $\pm 1$.
+
+**Exemplo numérico.** Vocabulário `a`, `b`, `c` ($V = 3$), $H = 2$, vieses zero e
+
+$$W_{xh} = \begin{bmatrix} 0{,}5 & -0{,}3 \\ 0{,}1 & 0{,}2 \\ -0{,}4 & 0{,}6 \end{bmatrix}, \quad W_{hh} = \begin{bmatrix} 0{,}8 & -0{,}1 \\ 0{,}2 & 0{,}5 \end{bmatrix}, \quad W_{hy} = \begin{bmatrix} 1 & -1 & 0 \\ 0{,}5 & 0{,}5 & -1 \end{bmatrix}$$
+
+Lendo `ab` a partir de $h_0 = [0;\ 0]$:
+
+| $t$ | entrada | $x_t W_{xh}$ | $h_{t-1} W_{hh}$ | $h_t$ | probabilidades de `a`, `b`, `c` |
+|---|---|---|---|---|---|
+| 1 | `a` | $[0{,}5;\ -0{,}3]$ | $[0;\ 0]$ | $[0{,}462;\ -0{,}291]$ | $[0{,}42;\ 0{,}17;\ 0{,}41]$ |
+| 2 | `b` | $[0{,}1;\ 0{,}2]$ | $[0{,}311;\ -0{,}192]$ | $[0{,}390;\ 0{,}008]$ | $[0{,}47;\ 0{,}22;\ 0{,}31]$ |
+
+Se a sequência começasse direto em `b` (com $h_0 = 0$), o estado seria $[0{,}100;\ 0{,}197]$ e as probabilidades $[0{,}40;\ 0{,}33;\ 0{,}27]$. É o mesmo caractere de entrada com previsões diferentes: a diferença vem toda do `a` que passou antes, guardado em $h_1$ e trazido por $W_{hh}$.
+
+**Armadilhas comuns.**
+- Misturar as convenções: em textos que usam vetores-coluna, a recorrência é $h_t = \tanh(W_{hh} h_{t-1} + W_{xh} x_t)$ e as matrizes têm formas transpostas, $(H, V)$ etc. O gist de Karpathy usa vetores-coluna. Aqui tudo é vetor-linha, e é isso que permite empilhar um lote `(B, H)` sem mudar a fórmula (C17).
+- Usar o estado errado para os logits: os logits do passo $t$ saem de $h_t$, o estado *depois* de ler $x_t$. Usar $h_{t-1}$ faz o modelo prever sem ver o caractere atual.
+- Zerar o estado a cada sequência: no treino com sequências truncadas, o $h$ do fim de um lote é o $h_{\text{prev}}$ do lote seguinte, para a memória atravessar a fronteira (C09). `forward` recebe `h_prev` e devolve `h_last` por isso.
+- Duplicar a fórmula: o `forward` chama `step` a cada caractere. Se cada um tivesse a sua cópia da recorrência, uma correção feita em só um deles faria o texto gerado vir de um modelo diferente do treinado.
+
+**Onde no código:** `charrnn/rnn.py` → `SingleRNN.step`, chamado por `SingleRNN.forward` a cada caractere (procure por `[C05]`).
+
+**Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seções 10.1 e 10.2 (grafos desdobrados e as equações 10.8 a 10.11, em vetores-coluna); Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`.
+
 ## C06 — Softmax estável (subtrair o máximo)
 
 **Intuição.** A RNN devolve, para cada posição, um vetor de $V$ números quaisquer, os logits. A softmax os transforma numa distribuição de probabilidade: exponencia cada logit (tudo fica positivo) e divide pela soma (tudo soma 1). O logit maior ganha a maior probabilidade, mas os outros não zeram. O problema é a exponencial: `exp(1000)` não cabe num float64 e vira `inf`. Como a softmax só depende das *diferenças* entre os logits, subtraímos o maior deles antes de exponenciar. O resultado é o mesmo e a maior exponencial passa a ser `exp(0) = 1`.
@@ -234,6 +279,59 @@ Para comparação, um bpc de 1,5 equivale a perda 1,04 e perplexidade 2,83: o mo
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 3.13 (entropia e entropia cruzada), seção 6.2.2.3 (softmax combinada com log-verossimilhança); Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`, que calcula a mesma perda (somada) e o mesmo gradiente.
 
+## C08 — Retropropagação no tempo (BPTT)
+
+**Intuição.** Para treinar, precisamos saber quanto a perda muda quando mexemos em cada peso. Desdobrada no tempo, a RNN de $T$ passos é uma rede comum de $T$ camadas que compartilham os mesmos pesos. Retropropagação no tempo (BPTT) é a retropropagação normal nessa rede desdobrada: percorremos os passos de trás para frente e, como os pesos são os mesmos em todos os passos, somamos a contribuição de cada passo.
+
+O ponto central é o estado oculto. $h_t$ influencia a perda por dois caminhos: pelos logits do passo $t$ (a previsão feita agora) e por $h_{t+1}$ (tudo que vem depois). Por isso o gradiente de $h_t$ tem duas parcelas, e a segunda só fica disponível depois que o passo $t+1$ foi processado. É esse o motivo de andar de trás para frente.
+
+**Fórmulas.** Com a perda média $L = \frac{1}{T}\sum_t \ell_t$ e a pré-ativação $a_t = x_t W_{xh} + h_{t-1} W_{hh} + b_h$ (então $h_t = \tanh a_t$), usamos duas regras para vetores-linha: se $y = u W$, então
+
+$$\frac{\partial L}{\partial u} = \frac{\partial L}{\partial y}\, W^{\top} \qquad \text{e} \qquad \frac{\partial L}{\partial W} = u^{\top} \frac{\partial L}{\partial y} \quad (\text{produto externo, forma de } W)$$
+
+Escrevendo $\delta z_t = \partial L / \partial z_t$ e $\delta a_t = \partial L / \partial a_t$, de $t = T$ até $t = 1$:
+
+1. Saída (C07), já com a divisão por $T$ da média: $\delta z_t = (p_t - y_t)/T$, com $y_t$ o one-hot do alvo.
+2. Camada de saída: $\partial L/\partial W_{hy} \mathrel{+}= h_t^{\top} \delta z_t$ e $\partial L/\partial b_y \mathrel{+}= \delta z_t$.
+3. Estado oculto, com as duas parcelas:
+$$\frac{\partial L}{\partial h_t} = \underbrace{\delta z_t\, W_{hy}^{\top}}_{\text{previsão do passo } t} + \underbrace{\delta a_{t+1}\, W_{hh}^{\top}}_{\text{passos seguintes}}, \qquad \delta a_{T+1} = 0$$
+4. Tanh: como $\tanh'(a) = 1 - \tanh^2(a)$, usamos o próprio $h_t$ guardado no forward: $\delta a_t = \frac{\partial L}{\partial h_t} \odot (1 - h_t^2)$.
+5. Pesos da recorrência: $\partial L/\partial W_{hh} \mathrel{+}= h_{t-1}^{\top} \delta a_t$, $\partial L/\partial b_h \mathrel{+}= \delta a_t$ e, como $x_t$ é one-hot, $\partial L/\partial W_{xh} = x_t^{\top} \delta a_t$ só soma $\delta a_t$ na linha do caractere de entrada.
+6. A parcela que vai para o passo anterior é $\delta a_t W_{hh}^{\top}$ (o `dh_from_next` do código).
+
+Abrindo o passo 3, o gradiente que chega a $h_t$ vindo de $k$ passos à frente atravessa $k$ vezes o fator $\text{diag}(1 - h^2)\, W_{hh}^{\top}$. Se esse produto encolhe, a influência de caracteres distantes some; se cresce, explode (C10). O gradiente em relação a $h_0$ (o `h_prev`) não é calculado: no BPTT truncado, o lote anterior já foi atualizado e não recebe mais gradiente (C09).
+
+**Exemplo numérico.** $V = 2$, $H = 1$ (tudo escalar), vieses zero, $W_{xh} = [0{,}5;\ -0{,}5]$, $W_{hh} = 0{,}9$, $W_{hy} = [1;\ -1]$. Entradas $[0, 1]$, alvos $[1, 0]$, $h_0 = 0$.
+
+Forward: $h_1 = \tanh(0{,}5) = 0{,}462$, $h_2 = \tanh(-0{,}5 + 0{,}9 \cdot 0{,}462) = -0{,}084$; probabilidades $p_1 = [0{,}716;\ 0{,}284]$ e $p_2 = [0{,}458;\ 0{,}542]$; perda $L = (-\ln 0{,}284 - \ln 0{,}458)/2 = 1{,}020$.
+
+Backward, com $T = 2$:
+
+| passo | $\delta z_t = (p_t - y_t)/2$ | $\delta z_t W_{hy}^{\top}$ | vindo de $t+1$: $\delta a_{t+1} \cdot 0{,}9$ | $\partial L/\partial h_t$ | $\delta a_t = \frac{\partial L}{\partial h_t}(1 - h_t^2)$ |
+|---|---|---|---|---|---|
+| 2 | $[-0{,}271;\ 0{,}271]$ | $-0{,}542$ | 0 | $-0{,}542$ | $-0{,}538$ |
+| 1 | $[0{,}358;\ -0{,}358]$ | $0{,}716$ | $-0{,}484$ | $0{,}232$ | $0{,}182$ |
+
+No passo 1, a parcela que vem do futuro ($-0{,}484$) quase cancela a parcela local ($0{,}716$): o mesmo $h_1$ que ajudaria a previsão do passo 1 atrapalha a do passo 2. Os gradientes:
+
+- $\partial L/\partial W_{hh} = h_0\, \delta a_1 + h_1\, \delta a_2 = 0 \cdot 0{,}182 + 0{,}462 \cdot (-0{,}538) = -0{,}249$;
+- $\partial L/\partial W_{xh}$: linha 0 (entrada do passo 1) $= 0{,}182$, linha 1 (passo 2) $= -0{,}538$;
+- $\partial L/\partial b_h = 0{,}182 - 0{,}538 = -0{,}356$.
+
+Diferenças finitas centradas em $W_{hh}$ (com $\varepsilon = 10^{-6}$) dão $-0{,}24863584$, igual ao analítico em todas as 8 casas.
+
+**Armadilhas comuns.**
+- Esquecer a parcela do passo seguinte: o código roda e a perda até cai, porque cada passo ainda aprende a prever a partir do caractere atual, mas a rede nunca aprende a usar a memória. Só o gradcheck (C13) pega esse erro com certeza.
+- Inverter o produto externo de $W_{hh}$: `np.outer(dpre_activation, h_prev)` tem a mesma forma $(H, H)$ que `np.outer(h_prev, dpre_activation)`, então nenhum erro de forma aparece, mas o gradiente sai transposto. Com $W_{xh}$ e $W_{hy}$ a forma errada denuncia; com a matriz quadrada, não.
+- Usar a pré-ativação na derivada da tanh: $1 - h_t^2$ usa a *saída* $h_t$. Escrever $1 - a_t^2$ dá um número parecido perto de 0 e errado longe dele.
+- Atribuir em vez de somar: os pesos são compartilhados entre os passos, então cada passo *soma* a sua contribuição (`+=`). Na versão com lotes, `grads["W_xh"][inputs] += d` com índices repetidos soma só uma vez por índice; é preciso `np.add.at`.
+- Dividir por $T$ duas vezes, ou nenhuma: a divisão já está em $\delta z_t$ (`cross_entropy_grad_logits`). Daí para trás, tudo herda o $1/T$.
+- Fazer clipping dentro do `backward`: o gradcheck compara o gradiente verdadeiro, e o clipping de propósito o muda. O clipping fica no otimizador (C11).
+
+**Onde no código:** `charrnn/rnn.py` → `SingleRNN.backward` (procure por `[C08]`); a primeira etapa, $\delta z_t$, está em `charrnn/losses.py` → `cross_entropy_grad_logits`.
+
+**Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 10.2.2 (gradiente numa RNN, em vetores-coluna); Karpathy, gist `min-char-rnn.py` (função `lossFun`, o mesmo laço de trás para frente com `dhnext`).
+
 ## C11 — Clipping de gradiente
 
 **Intuição.** Na RNN, o gradiente atravessa a mesma matriz `W_hh` uma vez por passo de tempo. Às vezes isso multiplica o gradiente até ele ficar enorme (ver C10), e um único passo gigante joga os pesos longe de tudo o que já foi aprendido: a perda dá um salto e pode virar `nan`. O clipping põe um teto: nenhum componente do gradiente passa de `clip` em valor absoluto. Gradientes normais não mudam; só os picos são cortados.
@@ -266,6 +364,54 @@ Por que ele ainda importa com Adagrad e Adam, que já ignoram a escala do gradie
 **Onde no código:** `charrnn/optim.py` → `clip_gradients` (procure por `[C11]`).
 
 **Para aprofundar:** Pascanu, Mikolov e Bengio, *On the difficulty of training recurrent neural networks* (2013), seção 3.2; o gist `min-char-rnn.py` de Karpathy (`np.clip(dparam, -5, 5, out=dparam)`).
+
+## C12 — Inicialização dos pesos (Xavier/Glorot)
+
+**Intuição.** Antes do treino, os pesos precisam ser aleatórios (se todos fossem iguais, todas as unidades ocultas calculariam a mesma coisa e receberiam o mesmo gradiente para sempre) e do tamanho certo. Pesos grandes demais saturam a tanh: o estado fica cheio de $\pm 1$, a derivada $1 - h^2$ vira quase 0 e o gradiente não passa. Pesos pequenos demais encolhem o sinal a cada multiplicação, e a memória do passado some em poucos passos. A inicialização de Glorot escolhe a escala de cada matriz a partir das suas dimensões, para que a variância do sinal fique aproximadamente igual na ida (forward) e na volta (backward).
+
+**Fórmulas.** Para uma matriz de forma $(n_{\text{entrada}}, n_{\text{saída}})$, o projeto usa a versão **uniforme** de Glorot e Bengio (2010):
+
+$$W_{ij} \sim \mathcal{U}(-a, a), \qquad a = \sqrt{\frac{6}{n_{\text{entrada}} + n_{\text{saída}}}}, \qquad \text{Var}(W_{ij}) = \frac{a^2}{3} = \frac{2}{n_{\text{entrada}} + n_{\text{saída}}}$$
+
+O raciocínio: numa camada linear $y = u W$ com entradas independentes de variância $v$, cada saída tem variância $n_{\text{entrada}} \cdot \text{Var}(W) \cdot v$. Para manter $v$ na ida, seria preciso $\text{Var}(W) = 1/n_{\text{entrada}}$; para manter a variância do gradiente na volta, $1/n_{\text{saída}}$. Glorot fica com a média harmônica dos dois, $2/(n_{\text{entrada}} + n_{\text{saída}})$. A versão normal, $\mathcal{N}(0,\ 2/(n_{\text{entrada}} + n_{\text{saída}}))$, tem a mesma variância; escolhemos a uniforme por ser a do artigo e por não ter valores extremos.
+
+Os vieses começam em zero: a aleatoriedade dos pesos já quebra a simetria entre as unidades.
+
+**Exemplo numérico.** Com $V = 37$ e $H = 128$:
+
+| Matriz | Forma | $a$ | desvio $\sqrt{2/(n_e + n_s)}$ |
+|---|---|---|---|
+| $W_{xh}$ | $(37, 128)$ | 0,191 | 0,110 |
+| $W_{hh}$ | $(128, 128)$ | 0,153 | 0,088 |
+| $W_{hy}$ | $(128, 37)$ | 0,191 | 0,110 |
+
+Na matriz quadrada $W_{hh}$, a variância é $1/H$, e então os autovalores ficam espalhados num disco de raio ≈ 1 (lei circular de matrizes aleatórias). Medido com a seed 1: o maior autovalor em módulo vale 1,024 para $H = 128$, 1,025 para $H = 256$ e 1,033 para $H = 512$. Um raio perto de 1 é o equilíbrio entre memória que some e memória que explode (C10).
+
+Comparação de três escalas para $V = 37$, $H = 128$, rodando 500 caracteres aleatórios a partir de $h_0 = 0$ (seed 1):
+
+| Inicialização dos pesos | perda inicial | desvio de $h$ | $\lvert h \rvert > 0{,}99$ | raio de $W_{hh}$ |
+|---|---|---|---|---|
+| $0{,}01 \cdot \mathcal{N}(0, 1)$, como em `min-char-rnn.py` | 3,611 | 0,010 | 0% | ≈ 0,11 |
+| Glorot uniforme (nossa) | 3,662 | 0,264 | 0% | ≈ 1,02 |
+| $\mathcal{N}(0, 1)$ | 22,9 | 0,963 | 81% | ≈ 11 |
+
+Com $0{,}01$, a perda inicial é $\ln 37 = 3{,}611$ quase exata, mas o estado é minúsculo e $W_{hh}$ encolhe o passado ~9 vezes a cada passo. Com $\mathcal{N}(0, 1)$, a tanh satura e a rede começa muito confiante e errada. Glorot fica no meio: estado com desvio ≈ 0,26, nada saturado.
+
+A perda inicial com Glorot fica um pouco acima de $\ln V$, e dá para prever quanto. Se os logits têm média ≈ 0 e desvio pequeno $\sigma$, uma expansão de segunda ordem de $\ln \sum_k e^{z_k}$ dá
+
+$$\mathbb{E}[\ell] \approx \ln V + \frac{\sigma^2}{2} \cdot \frac{V - 1}{V}$$
+
+Média de 20 seeds com $V = 37$, $H = 128$: $\sigma = 0{,}342$, excesso previsto 0,057, excesso medido 0,059 (perda 3,670 contra $\ln 37 = 3{,}611$). Com $V = 63$, $H = 256$: previsto 0,046, medido 0,042. O teste da fase 2 aceita uma diferença de até 0,15 nat (ver `tests/test_rnn.py`).
+
+**Armadilhas comuns.**
+- Usar a mesma escala para todas as matrizes: $W_{xh}$ e $W_{hh}$ têm dimensões diferentes, então têm limites diferentes (0,191 e 0,153 acima). Uma escala fixa como 0,01 esquece isso e encolhe tudo.
+- Esquecer que a entrada é one-hot: Glorot supõe entradas densas, mas $x_t W_{xh}$ é uma única linha de $W_{xh}$, com desvio 0,110. No primeiro passo, $h_1 = \tanh(W_{xh}[x_1])$ tem desvio ≈ 0,11; o estado só chega a ≈ 0,26 porque $W_{hh}$, com raio ≈ 1, vai acumulando os caracteres anteriores.
+- Seed diferente em cada classe: a `SingleRNN` e a `BatchedRNN` usam a mesma `init_params` com `np.random.default_rng(seed)`; com a mesma seed, começam com pesos idênticos, e é isso que o teste de equivalência Single × Batched compara. Sortear as matrizes em outra ordem muda todos os pesos.
+- Inicializar $b_y$ com as frequências dos caracteres (o logaritmo da frequência de cada um) é uma alternativa válida, que faz a perda inicial cair para a entropia das frequências em vez de $\ln V$. Mas aí o critério "perda inicial ≈ ln(V)" da fase 2 deixa de valer.
+
+**Onde no código:** `charrnn/rnn.py` → `glorot_uniform` e `init_params` (procure por `[C12]`).
+
+**Para aprofundar:** Xavier Glorot e Yoshua Bengio, *Understanding the difficulty of training deep feedforward neural networks* (AISTATS 2010), seção 4.2.1 e a equação 16 ("inicialização normalizada"); Goodfellow, Bengio e Courville, *Deep Learning*, seção 8.4 (estratégias de inicialização).
 
 ## C14 — Otimizadores: SGD → Adagrad → Adam
 
