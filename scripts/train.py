@@ -23,10 +23,9 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn import rnn
 from charrnn.batches import iterate_batches, train_val_split
 from charrnn.optim import SGD, Adagrad, Adam, clip_gradients
-from charrnn.rnn import SingleRNN, count_params
+from charrnn.rnn import BatchedRNN, SingleRNN, count_params
 from charrnn.text import Vocabulary
 
 OPTIMIZERS = {"sgd": SGD, "adagrad": Adagrad, "adam": Adam}
@@ -35,6 +34,11 @@ DEFAULT_LEARNING_RATES = {"adagrad": 0.1, "adam": 0.002}
 
 LOG_COLUMNS = ("step", "elapsed_s", "chars_seen", "epoch", "train_loss", "val_loss", "chars_per_s")
 SAMPLE_LENGTH = 200
+
+# Avaliação: fixos, e não ligados a --batch-size e --seq-length, para que runs com lotes
+# e sequências diferentes (E05, E07) sejam medidos exatamente do mesmo jeito.
+EVAL_STREAMS = 32  # fluxos contíguos avaliados em paralelo pela BatchedRNN
+EVAL_CHUNK = 100  # caracteres por pedaço; com o estado levado adiante, não muda a perda
 
 
 # ---------------------------------------------------------------- argumentos
@@ -129,25 +133,12 @@ class ModelRunner:
     def backward(self, cache):
         return self.model.backward(cache)
 
-    def eval_forward(self, inputs, targets, hidden):
-        """Forward numa sequência só, (T,), com estado (H,): usado na validação."""
-        if self.unbatched:
-            loss, hidden, _ = self.model.forward(inputs, targets, hidden)
-            return loss, hidden
-        loss, hidden, _ = self.model.forward(inputs[np.newaxis], targets[np.newaxis], hidden[np.newaxis])
-        return loss, hidden[0]
-
 
 def make_model(vocab_size, hidden_size, batch_size, seed):
-    """SingleRNN com --batch-size 1; BatchedRNN (da Nicole) com lotes maiores."""
+    """SingleRNN com --batch-size 1; BatchedRNN com lotes maiores."""
     if batch_size == 1:
         return SingleRNN(vocab_size, hidden_size, seed=seed)
-    batched_class = getattr(rnn, "BatchedRNN", None)
-    if batched_class is None:
-        raise ValueError(
-            "a BatchedRNN ainda não existe em charrnn/rnn.py; use --batch-size 1 (SingleRNN)"
-        )
-    return batched_class(vocab_size, hidden_size, seed=seed)
+    return BatchedRNN(vocab_size, hidden_size, seed=seed)
 
 
 def make_optimizer(name, learning_rate):
@@ -157,24 +148,39 @@ def make_optimizer(name, learning_rate):
 # ---------------------------------------------------------------- avaliação
 
 
-def evaluate_loss(runner, val_data, eval_chars, seq_length):
-    """Perda média nos primeiros eval_chars alvos da validação.
+def make_evaluator(model):
+    """BatchedRNN que usa os MESMOS arrays de pesos do modelo treinado.
 
-    Percorre o trecho em sequências de seq_length levando o estado oculto adiante,
-    como no treino, e pondera cada sequência pelo número de caracteres.
+    O otimizador altera os pesos no lugar, então o avaliador sempre vê os pesos atuais.
+    Como SingleRNN e BatchedRNN fazem a mesma conta (tests/test_equivalence.py), a
+    validação é medida do mesmo jeito qualquer que seja a classe usada no treino.
+    """
+    evaluator = BatchedRNN(model.vocab_size, model.hidden_size)
+    evaluator.params = model.params
+    return evaluator
+
+
+def evaluate_loss(evaluator, val_data, eval_chars, streams=EVAL_STREAMS, chunk=EVAL_CHUNK):
+    """Perda média no começo da validação (até eval_chars alvos).
+
+    O trecho é dividido em `streams` fluxos contíguos, avaliados em paralelo em pedaços
+    de `chunk` caracteres, com o estado levado adiante dentro de cada fluxo (C09), como
+    nos lotes do treino (C04). Cada fluxo começa com estado zero, e o resto do fim do
+    trecho que não forma um pedaço completo fica de fora (menos de streams × chunk).
+    Com validação curta, usa menos fluxos e pedaços menores.
     """
     segment = val_data[: eval_chars + 1]
     if len(segment) < 2:
         raise ValueError("validação curta demais para avaliar")
-    hidden = np.zeros(runner.model.hidden_size)  # uma sequência só, nas duas classes
+    num_targets = len(segment) - 1
+    streams = max(1, min(streams, num_targets // chunk))
+    chunk = min(chunk, num_targets // streams)
+    hidden = np.zeros((streams, evaluator.hidden_size))
     total_loss, total_chars = 0.0, 0
-    for start in range(0, len(segment) - 1, seq_length):
-        inputs = segment[start:start + seq_length]
-        targets = segment[start + 1:start + seq_length + 1]
-        inputs = inputs[: len(targets)]
-        loss, hidden = runner.eval_forward(inputs, targets, hidden)
-        total_loss += loss * len(targets)
-        total_chars += len(targets)
+    for inputs, targets in iterate_batches(segment, streams, chunk):
+        loss, hidden, _ = evaluator.forward(inputs, targets, hidden)
+        total_loss += loss * targets.size
+        total_chars += targets.size
     return total_loss / total_chars
 
 
@@ -294,8 +300,10 @@ class TrainState:
 
 
 def train_loop(runner, optimizer, train_data, val_data, args, writer,
-               save_best=None, make_sample=None, clock=time.perf_counter):
+               save_best=None, make_sample=None, clock=time.perf_counter, evaluator=None):
     """Treina até o limite de tempo, de passos, divergir ou Ctrl+C; devolve o summary."""
+    if evaluator is None:
+        evaluator = make_evaluator(runner.model)
     state = TrainState()
     start = clock()
     max_seconds = args.max_minutes * 60 if args.max_minutes is not None else math.inf
@@ -303,7 +311,7 @@ def train_loop(runner, optimizer, train_data, val_data, args, writer,
 
     def log_evaluation(train_loss):
         """Mede a validação, escreve uma linha no log e guarda o melhor modelo."""
-        val_loss = evaluate_loss(runner, val_data, args.eval_chars, args.seq_length)
+        val_loss = evaluate_loss(evaluator, val_data, args.eval_chars)
         elapsed = clock() - start
         row = {
             "step": state.step,

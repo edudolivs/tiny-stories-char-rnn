@@ -11,9 +11,8 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn import rnn
 from charrnn.optim import SGD
-from charrnn.rnn import SingleRNN
+from charrnn.rnn import BatchedRNN, SingleRNN
 from scripts.report import load_group
 from scripts.train import (
     ModelRunner,
@@ -21,6 +20,7 @@ from scripts.train import (
     evaluate_loss,
     load_data,
     main,
+    make_evaluator,
     make_model,
     parse_args,
     train_loop,
@@ -100,6 +100,7 @@ class TrainLoopTestCase(unittest.TestCase):
         """Loop de treino com o modelo de mentira; 101 caracteres, B=2, T=5 dão 10 lotes por passada."""
         data = np.arange(data_length) % 7
         writer = RunWriter(self.root / "run")
+        kwargs.setdefault("evaluator", model)  # o modelo de mentira também faz a avaliação
         summary = quiet(train_loop, ModelRunner(model, args.batch_size), SGD(0.1),
                         data, np.arange(30) % 7, args, writer, **kwargs)
         return summary, read_log(self.root / "run")
@@ -144,10 +145,8 @@ class TestModel(unittest.TestCase):
     def test_batch_size_one_is_single_rnn(self):
         self.assertIsInstance(make_model(10, 8, 1, seed=1), SingleRNN)
 
-    @unittest.skipIf(hasattr(rnn, "BatchedRNN"), "a BatchedRNN já existe")
-    def test_batches_without_batched_rnn_give_a_clear_error(self):
-        with self.assertRaisesRegex(ValueError, "--batch-size 1"):
-            make_model(10, 8, 32, seed=1)
+    def test_larger_batches_use_batched_rnn(self):
+        self.assertIsInstance(make_model(10, 8, 32, seed=1), BatchedRNN)
 
     def test_single_rnn_runner_uses_row_zero(self):
         model = SingleRNN(5, 4, seed=1)
@@ -163,18 +162,52 @@ class TestModel(unittest.TestCase):
 
 
 class TestEvaluateLoss(unittest.TestCase):
-    def test_chunks_with_carried_state_equal_one_long_forward(self):
+    def test_one_stream_equals_one_long_forward(self):
         # levar o estado entre os pedaços dá a mesma perda média que um forward só no trecho inteiro
         model = SingleRNN(6, 5, seed=3)
         val = np.random.default_rng(0).integers(0, 6, size=40)
-        loss = evaluate_loss(ModelRunner(model, 1), val, eval_chars=23, seq_length=5)
-        expected, _, _ = model.forward(val[:23], val[1:24], np.zeros(5))
+        loss = evaluate_loss(make_evaluator(model), val, eval_chars=20, streams=1, chunk=5)
+        expected, _, _ = model.forward(val[:20], val[1:21], np.zeros(5))
         self.assertAlmostEqual(loss, expected, places=12)
 
-    def test_eval_chars_larger_than_validation_uses_all_of_it(self):
+    def test_remainder_that_does_not_fill_a_chunk_is_left_out(self):
+        # 23 alvos com pedaços de 5: 4 pedaços completos (20 alvos); os 3 do fim ficam de fora
+        model = SingleRNN(6, 5, seed=3)
+        val = np.random.default_rng(0).integers(0, 6, size=40)
+        loss = evaluate_loss(make_evaluator(model), val, eval_chars=23, streams=1, chunk=5)
+        expected, _, _ = model.forward(val[:20], val[1:21], np.zeros(5))
+        self.assertAlmostEqual(loss, expected, places=12)
+
+    def test_streams_are_contiguous_slices_starting_from_zero_state(self):
+        # 25 alvos, 3 fluxos, pedaços de 4: 2 pedaços por fluxo, fluxos de 8, 24 alvos usados
+        model = SingleRNN(6, 5, seed=3)
+        segment = np.random.default_rng(1).integers(0, 6, size=26)
+        loss = evaluate_loss(make_evaluator(model), segment, eval_chars=25, streams=3, chunk=4)
+        stream_losses = [
+            model.forward(segment[b * 8:(b + 1) * 8], segment[b * 8 + 1:(b + 1) * 8 + 1], np.zeros(5))[0]
+            for b in range(3)
+        ]
+        self.assertAlmostEqual(loss, np.mean(stream_losses), places=12)
+
+    def test_same_result_whatever_class_was_trained(self):
+        val = np.random.default_rng(2).integers(0, 9, size=5000)
+        single = evaluate_loss(make_evaluator(SingleRNN(9, 7, seed=4)), val, eval_chars=4000)
+        batched = evaluate_loss(make_evaluator(BatchedRNN(9, 7, seed=4)), val, eval_chars=4000)
+        self.assertAlmostEqual(single, batched, places=12)
+
+    def test_evaluator_sees_the_current_weights(self):
+        model = SingleRNN(6, 5, seed=3)
+        evaluator = make_evaluator(model)
+        self.assertIs(evaluator.params, model.params)
+        val = np.random.default_rng(0).integers(0, 6, size=300)
+        before = evaluate_loss(evaluator, val, eval_chars=250)
+        model.params["b_y"] += np.arange(6.0)  # o otimizador também altera no lugar
+        self.assertNotAlmostEqual(evaluate_loss(evaluator, val, eval_chars=250), before)
+
+    def test_short_validation_uses_all_of_it(self):
         model = SingleRNN(6, 5, seed=3)
         val = np.random.default_rng(0).integers(0, 6, size=12)
-        loss = evaluate_loss(ModelRunner(model, 1), val, eval_chars=1000, seq_length=5)
+        loss = evaluate_loss(make_evaluator(model), val, eval_chars=1000)
         expected, _, _ = model.forward(val[:-1], val[1:], np.zeros(5))
         self.assertAlmostEqual(loss, expected, places=12)
 

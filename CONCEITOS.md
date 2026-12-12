@@ -363,7 +363,7 @@ No começo de cada passada o estado volta a zero: a linha $b$ recomeça no iníc
 - Avaliar sem levar o estado: a validação também corre em pedaços de $T$ caracteres, e cada pedaço começa com o estado do anterior. Zerar entre pedaços daria uma perda de validação pior que a real, e incomparável com o treino.
 - $T$ grande demais: o gradiente volta mais passos e pode explodir ou sumir (C10); cada passo custa mais memória e tempo. O E05 compara $T$ = 25, 50 e 100.
 
-**Onde no código:** `scripts/train.py` → `train_loop` (procure por `[C09]`): o estado volta a zero no começo de cada passada e `hidden = last_hidden` leva o estado de um lote para o seguinte. `evaluate_loss` faz o mesmo na validação.
+**Onde no código:** `scripts/train.py` → `train_loop` (procure por `[C09]`): o estado volta a zero no começo de cada passada e `hidden = last_hidden` leva o estado de um lote para o seguinte. `evaluate_loss` faz o mesmo na validação, em 32 fluxos contíguos avaliados em paralelo (como os lotes do treino, C04), cada um começando com o estado zerado.
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, cap. 10; Williams e Peng, *An Efficient Gradient-Based Algorithm for On-Line Training of Recurrent Network Trajectories* (1990), a origem do BPTT truncado; o gist `min-char-rnn.py` de Karpathy, que leva `hprev` de uma sequência para a seguinte e o zera ao voltar ao início do texto.
 
