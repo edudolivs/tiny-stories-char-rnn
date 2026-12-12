@@ -29,6 +29,18 @@ class TestProcessedPath(unittest.TestCase):
                          Path("data/processed/tinystories-lower.txt"))
 
 
+class TestFormatStep(unittest.TestCase):
+    def test_tinystories_is_cut_at_the_end_of_a_story(self):
+        # a história B tem uma linha em branco no meio: cortar ali deixaria meia história
+        raw = "A1\n\nA2<|endoftext|>B1\n\nB2<|endoftext|>C"
+        self.assertEqual(prepare_data.apply_format_step(raw, "tinystories", 13), "A1\n\nA2")
+        self.assertEqual(prepare_data.apply_format_step(raw, "tinystories", None),
+                         "A1\n\nA2\n\nB1\n\nB2\n\nC")
+
+    def test_other_formats_are_cut_at_a_blank_line(self):
+        self.assertEqual(prepare_data.apply_format_step("aaaa\n\nbbbb\n\ncc", "plain", 13), "aaaa\n\nbbbb")
+
+
 class FakeResponse:
     def __init__(self, content):
         self.content = content

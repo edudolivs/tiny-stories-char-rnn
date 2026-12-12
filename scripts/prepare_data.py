@@ -19,8 +19,8 @@ from pathlib import Path
 
 from charrnn.text import (
     clean_text,
+    join_stories,
     normalize_newlines,
-    replace_end_of_text,
     strip_gutenberg_boilerplate,
     text_stats,
     truncate_at_boundary,
@@ -83,10 +83,10 @@ def download(url, destination):
 def apply_format_step(text, dataset_format, max_chars):
     """Passo 1: o que depende da origem do texto."""
     text = normalize_newlines(text)
+    if dataset_format == "tinystories":
+        return join_stories(text, max_chars)
     if dataset_format == "gutenberg":
         text = strip_gutenberg_boilerplate(text)
-    elif dataset_format == "tinystories":
-        text = replace_end_of_text(text)
     return truncate_at_boundary(text, max_chars)
 
 

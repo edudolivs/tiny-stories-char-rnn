@@ -11,6 +11,7 @@ from charrnn.text import (
     clean_text,
     collapse_whitespace,
     filter_allowed_chars,
+    join_stories,
     normalize_unicode,
     one_hot,
     replace_end_of_text,
@@ -66,6 +67,22 @@ class TestNormalizeUnicode(unittest.TestCase):
 
     def test_tabs_become_spaces_but_newlines_stay(self):
         self.assertEqual(normalize_unicode("a\tb\nc"), "a b\nc")
+
+
+class TestJoinStories(unittest.TestCase):
+    TEXT = "A1\n\nA2<|endoftext|>B1\n\nB2<|endoftext|>C"
+
+    def test_without_limit_replaces_every_separator(self):
+        self.assertEqual(join_stories(self.TEXT), "A1\n\nA2\n\nB1\n\nB2\n\nC")
+
+    def test_cut_keeps_whole_stories(self):
+        # "A1\n\nA2" (6) + "\n\n" + "B1\n\nB2" (6) = 14; com 13 a história B não cabe inteira,
+        # e cortar na última linha em branco deixaria só "B1"
+        self.assertEqual(join_stories(self.TEXT, 13), "A1\n\nA2")
+        self.assertEqual(join_stories(self.TEXT, 14), "A1\n\nA2\n\nB1\n\nB2")
+
+    def test_first_story_longer_than_the_limit(self):
+        self.assertEqual(join_stories(self.TEXT, 4), "A1\n\n")
 
 
 class TestFilterAllowedChars(unittest.TestCase):

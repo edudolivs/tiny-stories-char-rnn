@@ -82,6 +82,28 @@ def replace_end_of_text(text):
     return text.replace(END_OF_TEXT, "\n\n")
 
 
+def join_stories(text, max_chars=None):
+    """Passo 1 (TinyStories): troca <|endoftext|> por linha em branco e corta em max_chars.
+
+    O corte fica no fim da última história inteira que cabe em max_chars (medido
+    no texto já com as linhas em branco). Cortar na última linha em branco não
+    serve aqui: algumas histórias têm uma linha em branco no meio.
+    """
+    if max_chars is None:
+        return replace_end_of_text(text)
+    stories = text.split(END_OF_TEXT)
+    kept, size = [], 0
+    for story in stories:
+        added = len(story) + (2 if kept else 0)  # 2 = a linha em branco entre duas histórias
+        if size + added > max_chars:
+            break
+        kept.append(story)
+        size += added
+    if not kept:  # nem a primeira história cabe: corta no meio dela
+        return replace_end_of_text(text)[:max_chars]
+    return "\n\n".join(kept)
+
+
 def truncate_at_boundary(text, max_chars):
     """Passo 1 (TinyStories): corta em max_chars sem deixar uma história pela metade.
 
