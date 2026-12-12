@@ -71,9 +71,6 @@ class TestCheckpoint(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TestLoadModel(unittest.TestCase):
     def setUp(self):
@@ -103,8 +100,21 @@ class TestLoadModel(unittest.TestCase):
             for name, value in self.model.params.items():
                 np.testing.assert_array_equal(model.params[name], value)
 
+    def test_file_that_is_not_a_checkpoint_gives_a_clear_error(self):
+        not_npz = self.run_dir / "config.json"
+        not_npz.write_text("{}", encoding="utf-8")
+        partial = self.run_dir / "parcial.npz"
+        np.savez(partial, param_W_xh=np.zeros((2, 2)))
+        for path in (not_npz, partial):
+            with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, "não é um checkpoint"):
+                load_checkpoint(path)
+
     def test_vocabulary_must_match_the_weights(self):
         other_vocab = Vocabulary.from_text("abc")
         save_checkpoint(self.run_dir / "best.npz", self.model.params, other_vocab, {})
         with self.assertRaises(ValueError):
             load_model(self.run_dir, SingleRNN)
+
+
+if __name__ == "__main__":
+    unittest.main()
