@@ -206,15 +206,15 @@ Toda decisão do plano que pode ser medida vira um experimento, e todos entram n
 
 | ID | Decisão que valida | Valores | Seeds | Runs | Responsável |
 |---|---|---|---|---|---|
-| E01 | Orçamento: que tamanho de modelo cabe em 2 h | `benchmark.py`: H 128/256/512/1024 × B 1/32/128, V 37/63; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta | — | — | Nicole (o `benchmark.py` é do Eduardo) |
-| E02 | Maiúsculas × minúsculas | `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras | 2 | 4 | Nicole |
-| E03 | Tamanho do texto de treino | `--train-chars` 1M / 3M / 10M / tudo | 1 | 4 | Nicole |
-| E04 | Tamanho da rede | `--hidden-size` 128 / 256 / 512 / 1024 | 1 | 4 | Nicole |
-| E05 | Passos de BPTT | `--seq-length` 25 / 50 / 100 | 1 | 3 | Nicole |
-| E06 | Otimizador e taxa | Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005 | 1 | 6 | Nicole |
-| E07 | Lote | `--batch-size` 32 / 128 | 1 | 2 | Nicole |
-| E08 | Temperatura na geração | 0,5 / 0,8 / 1,0 / 1,5 no modelo do E09, com amostras lado a lado | — | — | Nicole |
-| E09 | Treino final | melhor combinação de E02–E07, 120 min | 1 | 1 | Nicole |
+| E01 | Orçamento: que tamanho de modelo cabe em 2 h | `benchmark.py`: H 128/256/512/1024 × B 1/32/128, V 37/63; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta | — | — | Eduardo (o `benchmark.py` é da Nicole) |
+| E02 | Maiúsculas × minúsculas | `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras | 2 | 4 | Eduardo |
+| E03 | Tamanho do texto de treino | `--train-chars` 1M / 3M / 10M / tudo | 1 | 4 | Eduardo |
+| E04 | Tamanho da rede | `--hidden-size` 128 / 256 / 512 / 1024 | 1 | 4 | Eduardo |
+| E05 | Passos de BPTT | `--seq-length` 25 / 50 / 100 | 1 | 3 | Eduardo |
+| E06 | Otimizador e taxa | Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005 | 1 | 6 | Eduardo |
+| E07 | Lote | `--batch-size` 32 / 128 | 1 | 2 | Eduardo |
+| E08 | Temperatura na geração | 0,5 / 0,8 / 1,0 / 1,5 no modelo do E09, com amostras lado a lado | — | — | Eduardo |
+| E09 | Treino final | melhor combinação de E02–E07, 120 min | 1 | 1 | Eduardo |
 
 São ~23 runs de 20 min, ~8 h de máquina, mais as 2 h do E09. Se E03 e E04 apontarem para os extremos maiores, vale uma grade 2×2 (H 256/512 × treino 3M/tudo) para confirmar que a rede maior precisa de mais dados.
 
@@ -241,34 +241,34 @@ Regra geral: **cada pessoa é dona dos módulos que escreve e das seções `[Cxx
 | 4 | `train.py`: loop, BPTT truncado com estado levado entre lotes, validação periódica, limite de tempo real (C09, C15), todas as flags da base, `--train-chars`, `--eval-chars` e a pasta do run | ⇢ `checkpoint.py`; ⇢ `sampling.py` com temperatura (C16), usado pelo `train.py` para as amostras periódicas; ⇢ `prepare_data --lowercase` com maiúsculas como padrão (ajustar testes, C01 e C02) |
 | 5 | `report.py` (tabelas e curvas SVG) | — |
 
-As fases 0 a 4 e o `report.py` estão prontos. O restante foi redividido em duas etapas seguidas: a do Eduardo, agora, termina tudo de que os experimentos dependem; a da Nicole, depois, roda os experimentos e fecha o projeto de uma vez.
+As fases 0 a 4 e o `report.py` estão prontos. O restante foi redividido em duas etapas seguidas: a da Nicole, agora, termina tudo de que os experimentos dependem; a do Eduardo, depois, roda os experimentos e fecha o projeto de uma vez.
 
-**Etapa A — Eduardo, agora (fases 4 e 5 e preparação da 6):**
+**Etapa A — Nicole, agora (fases 4 e 5 e preparação da 6):**
 
 1. Fechar o critério da fase 4: treinar no `names.txt` e conferir que gera nomes plausíveis. Antes, ver se a ordem do arquivo deixa só nomes raros na validação (cauda fixa, C03) e registrar a conclusão.
 2. `generate.py` (`--prime`, `--temperature`, `--length`, lendo o `best.npz` de um run).
 3. `evaluate.py`: validação inteira com `iterate_eval_chunks`, `--fold-case`, chaves `full_val_*` no `summary.json`.
 4. Critérios da fase 5: temperaturas 0,5 / 1,0 / 1,5 visivelmente diferentes no names.txt e no Alice; `report.py` com tabela e curvas de um experimento de teste com runs reais.
-5. `benchmark.py`, validado com uma rodada curta (os números do E01 são da Nicole, medidos na máquina dos experimentos).
+5. `benchmark.py`, validado com uma rodada curta (os números do E01 são do Eduardo, medidos na máquina dos experimentos).
 6. `RELATORIO.md`, seção 1 completa: erro do gradcheck por parâmetro nas duas classes e testes passando.
-7. Revisar as seções de Nicole no CONCEITOS.md (C01, C02, C10, C11, C13, C14, C16, C17) e completar a lista de [referências](#referências-citadas-no-conceitosmd) com as seções do Goodfellow citadas.
+7. Revisar as seções de Eduardo no CONCEITOS.md (C03–C09, C12, C15) e completar a lista de [referências](#referências-citadas-no-conceitosmd) com as seções do Goodfellow citadas.
 
-**Etapa B — Nicole, de uma vez, depois que a etapa A estiver na `main` (fases 6 e 7):**
+**Etapa B — Eduardo, de uma vez, depois que a etapa A estiver na `main` (fases 6 e 7):**
 
 1. Regenerar `data/processed/` (TinyStories com e sem `--lowercase`) e rodar o E01 com o `benchmark.py` na máquina dos experimentos.
 2. Todos os experimentos de treino, seguindo o [protocolo](#protocolo): E02, E03, E04, E05, E06 e E07, a grade 2×2 se E03 e E04 pedirem, e depois o E09 com a melhor combinação e o E08 no modelo do E09.
 3. `RELATORIO.md`: um capítulo por experimento, o modelo final e as limitações.
-4. Revisar as seções de Eduardo no CONCEITOS.md (C03–C09, C12, C15).
+4. Revisar as seções de Nicole no CONCEITOS.md (C01, C02, C10, C11, C13, C14, C16, C17).
 5. README: como rodar, resultados e ordem de leitura.
 
-Como todos os experimentos de treino ficam com a Nicole, eles rodam na mesma máquina, como pede o protocolo.
+Como todos os experimentos de treino ficam com o Eduardo, eles rodam na mesma máquina, como pede o protocolo.
 
 Pontos de sincronização (um precisa do outro):
 
 - **Fim da fase 0:** contratos fechados. Sem isso, `SingleRNN` e `BatchedRNN` divergem e o teste de equivalência quebra.
 - **Fase 3:** o teste de equivalência (Eduardo) precisa das duas classes; o gradcheck (Nicole) precisa do `SingleRNN.backward`. Quem terminar antes escreve o teste contra a interface e espera o outro.
 - **Fase 4:** `train.py` (Eduardo) integra `optim.py`, `checkpoint.py` e `sampling.py` (Nicole). Como os três começam cedo (⇢), devem estar prontos quando o loop começar.
-- **Etapa A → etapa B:** a Nicole começa quando `generate.py`, `evaluate.py` e `benchmark.py` estiverem na `main`. O formato da pasta do run está nos [contratos para experimentos](#contratos-para-experimentos); quem mudar um campo atualiza o contrato no mesmo commit.
+- **Etapa A → etapa B:** o Eduardo começa quando `generate.py`, `evaluate.py` e `benchmark.py` estiverem na `main`. O formato da pasta do run está nos [contratos para experimentos](#contratos-para-experimentos); quem mudar um campo atualiza o contrato no mesmo commit.
 - **Dentro da etapa B:** os experimentos dependem do E01 para dimensionar cada treino dentro do orçamento (tempo ≈ caracteres × passadas / caracteres por segundo). E09 depende das conclusões de E02–E07, e E08 do modelo do E09.
 
 Fluxo de git: uma branch por tarefa (`eduardo/batches`, `nicole/optim` etc.) e PR para `main`; o outro revisa. Antes de abrir o PR, rode os testes e o `check_refs`.
