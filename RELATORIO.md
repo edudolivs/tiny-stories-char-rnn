@@ -21,7 +21,7 @@ Erro relativo $\lVert a - n \rVert / (\lVert a \rVert + \lVert n \rVert)$ entre 
 | `b_h` | 1,3e-10 | 2,3e-10 |
 | `b_y` | 8,3e-11 | 1,2e-10 |
 
-Todos ficam 5 ordens de grandeza abaixo do critério. O erro que sobra é o da diferença finita: $O(\varepsilon^2)$ do truncamento mais o arredondamento da perda dividido por $2\varepsilon$. Medido **componente a componente** ($|a_i - n_i| / (|a_i| + |n_i|)$), o pior caso é 2,2e-8 na `SingleRNN` e 7,5e-8 na `BatchedRNN`, sempre em componentes de gradiente muito pequeno, onde o arredondamento pesa mais; a maior diferença absoluta é 1,0e-10. Os testes também mostram que o gradcheck pega erros de verdade: um gradiente de `W_hh` transposto dá erro relativo de 0,46, e acumular `W_xh` com `+=` em vez de `np.add.at` dá 0,34 (`TestGradcheckCatchesBugs`).
+Todos ficam pelo menos 4 ordens de grandeza abaixo do critério. O erro que sobra é o da diferença finita: $O(\varepsilon^2)$ do truncamento mais o arredondamento da perda dividido por $2\varepsilon$. Medido **componente a componente** ($|a_i - n_i| / (|a_i| + |n_i|)$), o pior caso é 2,2e-8 na `SingleRNN` e 7,5e-8 na `BatchedRNN`, sempre em componentes de gradiente muito pequeno, onde o arredondamento pesa mais; a maior diferença absoluta é 1,0e-10. Os testes também mostram que o gradcheck pega erros de verdade: um gradiente de `W_hh` transposto dá erro relativo de 0,46, e acumular `W_xh` com `+=` em vez de `np.add.at` dá 0,34 (`TestGradcheckCatchesBugs`).
 
 ### Equivalência Single × Batched
 
@@ -74,7 +74,7 @@ O modelo decora o treino (perda 0). A validação aqui não mede generalização
 | cauda fixa (a do projeto) | 2,577 |
 | 10% sorteados (seed 1), mesmo tamanho | 2,454 |
 
-Os nomes da cauda são ~0,12 nat mais difíceis que uma amostra sorteada. Fora isso, a cauda não é estranha: comprimento médio de 6,10 caracteres (6,13 no treino) e as 26 iniciais presentes. **Conclusão:** a divisão fica como está, porque o contrato pede a mesma validação contígua em todos os runs e o names.txt só serve ao desenvolvimento. A perda de validação no names deve ser lida como pessimista (nomes raros), e o critério da fase 4 é o das amostras. No TinyStories, que não é ordenado, o problema não existe.
+Os nomes da cauda são ~0,12 nat mais difíceis que uma amostra sorteada. Fora isso, a cauda não é estranha: comprimento médio de 6,10 caracteres (6,13 no treino) e as 26 iniciais presentes. **Conclusão:** a divisão fica como está, porque o contrato pede a mesma validação contígua em todos os runs e o names.txt só serve ao desenvolvimento. A perda de validação no names deve ser lida como pessimista (nomes raros), e o critério da fase 4 é o das amostras. No TinyStories, que não é ordenado, o problema não deve existir (não foi medido).
 
 **Lote 1 sente a ordem.** Com a `SingleRNN` (`--batch-size 1`), o modelo percorre o arquivo em ordem: nomes comuns no começo de cada passada, raros no fim. A validação acompanha a posição na passada. No run `dev-names-s1` (H = 128, Adam 0,002, 5 min, 47 passadas), da 3ª passada em diante:
 
@@ -84,7 +84,7 @@ Os nomes da cauda são ~0,12 nat mais difíceis que uma amostra sorteada. Fora i
 | 50–60% | 2,538 | 2,154 |
 | 80–90% (nomes raros, perto da validação) | 2,301 | 2,277 |
 
-A validação melhora quando o modelo acabou de ver nomes parecidos com os dela e piora quando está nos comuns. Com lotes (B = 32, C04), cada linha cobre 1/32 do arquivo, então todo passo mistura nomes comuns e raros, e o efeito some. Na mesma H = 128, a validação inteira (`evaluate.py`) cai de 2,076 nats (2,995 bpc, `dev-names-s1`) para 1,834 nats (2,646 bpc, `T01-h128-s1`, 3 min).
+A validação melhora quando o modelo acabou de ver nomes parecidos com os dela e piora quando está longe dos nomes raros. Com lotes (B = 32, C04), cada linha cobre 1/32 do arquivo, então todo passo mistura nomes comuns e raros, e o efeito some: nos runs do T01, a validação não depende da posição na passada. Na mesma H = 128, a validação inteira (`evaluate.py`) é de 2,076 nats (2,995 bpc) no `dev-names-s1` e de 1,834 nats (2,646 bpc) no `T01-h128-s1`. Essa diferença não isola o efeito da ordem: entre os dois runs também mudam o ruído do gradiente (lote 1 × 32, com o mesmo Adam 0,002), os caracteres vistos até o melhor ponto (1,2 milhão × 10,6 milhões) e o `--eval-every` (500 × 100), que afeta a escolha do melhor checkpoint.
 
 **Amostras.** Do `T01-h64-s1`, o run de menor perda (1,762 nats, 2,541 bpc), com `python -m scripts.generate runs/T01-h64-s1 --temperature 0.5 1.0 1.5 --length 120`, quebras de linha trocadas por espaço:
 
@@ -135,8 +135,9 @@ O run também é um exemplo real de overfitting (C15). O Alice tem só 129 mil c
 | 3.500 | 21,7 | 1,376 | **1,749** |
 | 10.000 | 62 | 1,136 | 1,827 |
 | 60.000 | 372 | 0,950 | 1,929 |
+| 127.014 | 787 | 1,004 | 1,806 |
 
-O melhor checkpoint é o do passo 3.500, aos 16 s. A validação inteira com `evaluate.py --fold-case` dá 2,523 bpc com caixa e 2,472 bpc ignorando a caixa: 0,05 bpc da perda vem de errar entre maiúscula e minúscula.
+Até uns 60 mil passos, o treino cai e a validação sobe, o padrão do overfitting. Na segunda metade a tendência se inverte: o treino volta a subir (média de 0,94 nats entre os passos 60 mil e 70 mil, 1,03 entre 120 mil e 127 mil) e a validação melhora um pouco (1,92 → 1,82), sem voltar ao mínimo. O melhor checkpoint é o do passo 3.500, aos 16 s. A validação inteira com `evaluate.py --fold-case` dá 2,523 bpc com caixa e 2,472 bpc ignorando a caixa: 0,05 bpc da perda vem de errar entre maiúscula e minúscula.
 
 ### `report.py` num experimento de teste (T01)
 
@@ -147,7 +148,7 @@ Dois runs reais no names.txt (H = 64 e 128, lote 32, avaliação a cada 100 pass
 | `T01-h64-s1` | 2,541 | 631 | 775 mil | 81.010 (o último) |
 | `T01-h128-s1` | 2,646 | 375 | 456 mil | 6.600 |
 
-O H = 128 vence nos primeiros passos, mas decora o treino: depois do passo 6.600 a perda de treino continua caindo (1,67 → 1,56) e a de validação sobe (1,834 → 1,870). O H = 64 ainda melhorava quando o tempo acabou. Com 205 mil caracteres de treino, o modelo menor ganha no mesmo orçamento. Com o TinyStories inteiro (~17 milhões de caracteres), o E04 dirá se o modelo maior passa à frente. Os dois runs foram treinados em commits diferentes (o `report.py` avisa isso); entre eles só mudou o `charrnn/checkpoint.py` (a `load_model` nova), não o treino.
+O H = 128 vence nos primeiros passos, mas depois de uns 6.600 passos a validação para de melhorar (platô em ~1,86–1,87 nats, com o mínimo de 1,834 numa série ruidosa) enquanto o treino segue caindo (1,67 → 1,56): começo de overfitting. O H = 64 ainda melhorava quando o tempo acabou. Com 205 mil caracteres de treino, o modelo menor ganha no mesmo orçamento. Com o TinyStories inteiro (~17 milhões de caracteres), o E04 dirá se o modelo maior passa à frente. Os dois runs foram treinados em commits diferentes (o `report.py` avisa isso); nada do caminho de treino mudou entre eles (entraram o `generate.py`, o `evaluate.py` e a `load_model` do `charrnn/checkpoint.py`); refazer os dois treinos no commit atual (até o passo 6.600 do `T01-h128-s1` e 3.500 do `dev-alice-s1`) deu um `log.csv` idêntico.
 
 ### Testes passando
 
