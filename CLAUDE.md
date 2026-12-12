@@ -137,7 +137,7 @@ Estes contratos permitem que Eduardo e Nicole trabalhem em paralelo. **Fechem-no
 Estes contratos fazem todo run sair comparável e pronto para o relatório, sem trabalho manual depois.
 
 - **Uma variante de dados por arquivo:** `prepare_data` grava `data/processed/<dataset>.txt` (com maiúsculas) e `<dataset>-lower.txt` (com `--lowercase`), para as duas variantes coexistirem.
-- **Validação fixa:** `train_val_split` separa os últimos 10% do texto limpo **antes** de qualquer corte; `train --train-chars N` corta só o treino. Assim todos os runs de um dataset são avaliados no mesmo texto. Para variar o tamanho do treino, use `--train-chars`, não `prepare_data --max-chars`.
+- **Validação fixa:** `train_val_split(data, val_fraction=0.1) -> (train, val)` (em `batches.py`) separa os últimos `round(len(data) * val_fraction)` caracteres do texto limpo, num bloco contíguo, **antes** de qualquer corte; `train --train-chars N` corta só o treino. Assim todos os runs de um dataset são avaliados no mesmo texto. Para variar o tamanho do treino, use `--train-chars`, não `prepare_data --max-chars`.
 - **Avaliação periódica num trecho fixo:** a cada `--eval-every` passos, a perda de validação é medida nos primeiros `--eval-chars` caracteres da validação. A validação inteira do TinyStories (~1,9 milhão de caracteres) levaria tanto tempo quanto o treino entre duas avaliações. A validação inteira roda uma vez no fim, com `scripts/evaluate.py`.
 - **Pasta do run** `runs/<run-name>/`, escrita pelo `train.py`:
   - `config.json`: todas as flags, commit do git (`git rev-parse HEAD`), arquivo de dados, `V`, número de parâmetros, caracteres de treino e de validação, máquina (`platform.platform()`, `platform.processor()`), versões do Python e do NumPy.
