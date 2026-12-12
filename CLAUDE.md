@@ -10,7 +10,9 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: o repositório começou vazio. Os comandos e a estrutura abaixo descrevem o plano; atualize este arquivo se algo mudar na implementação.
+Estado: já estão na `main` a limpeza de texto, o `prepare_data.py` e o vocabulário (`charrnn/text.py`). O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
+
+Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
 ## Regras do projeto
 
@@ -70,16 +72,25 @@ python -m unittest tests.test_gradcheck.TestSingleRNN.test_all_params
 
 ```bash
 python -m scripts.prepare_data names --keep-digits
-python -m scripts.prepare_data tinystories --max-chars 3000000
-python -m scripts.train --max-minutes 120
-python -m scripts.generate --prime "once upon a time" --temperature 0.8 --length 500
+python -m scripts.prepare_data tinystories               # arquivo inteiro, com maiúsculas
+python -m scripts.prepare_data tinystories --lowercase   # variante só com minúsculas (E02)
+python -m scripts.train --data data/processed/tinystories.txt --hidden-size 512 --max-minutes 20 --run-name E04-h512-s1
+python -m scripts.evaluate runs/E04-h512-s1 --fold-case  # validação inteira no best.npz do run
+python -m scripts.report E04                             # tabela e curvas de todos os runs E04-*
+python -m scripts.generate --prime "Once upon a time" --temperature 0.8 --length 500
 python -m scripts.benchmark
 python -m scripts.check_refs
 ```
 
+Para rodar a fila de um experimento sem acompanhar (por exemplo, de madrugada), use um laço no shell:
+
+```bash
+for h in 128 256 512 1024; do python -m scripts.train --hidden-size $h --max-minutes 20 --run-name E04-h$h-s1; done
+```
+
 `prepare_data` aceita `names`, `alice`, `frankenstein`, `sherlock`, `pride`, `shakespeare` e `tinystories` (validação do TinyStories; `--max-chars` recua até a última linha em branco para não partir uma história). Baixa para `data/raw/` (reaproveita o arquivo se já existir) e grava o texto limpo em `data/processed/`; a pasta `data/` fica fora do git. No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos.
 
-(Nomes de subcomandos/flags além de `--keep-digits`, `--max-chars`, `--max-minutes`, `--prime`, `--temperature` e `--length` ainda não estão definidos no plano; ajuste aqui quando forem implementados.)
+(Já existem `--keep-digits` e `--max-chars`. As outras flags seguem a [Configuração base](#configuração-base): são propostas até serem implementadas; se um nome mudar no código, atualize a tabela e estes comandos.)
 
 ## Arquitetura
 
@@ -92,37 +103,75 @@ charrnn/        # pacote; ordem de leitura = ordem de dependência
   optim.py      # SGD, Adagrad, Adam, clipping
   sampling.py   # geração com temperatura
   checkpoint.py # salvar/carregar com np.savez
-scripts/        # prepare_data, train, generate, benchmark, check_refs
+scripts/        # prepare_data, train, evaluate, generate, benchmark, report, check_refs
 tests/          # gradcheck, formas das matrizes, encode/decode, equivalência Single×Batched
-data/raw/       # textos baixados, sem alteração
-data/processed/ # textos limpos
+data/raw/       # textos baixados, sem alteração (fora do git)
+data/processed/ # textos limpos, um arquivo por variante (fora do git)
+runs/           # uma pasta por run de treino; vai para o git, menos os .npz
+relatorio/      # tabelas e curvas SVG geradas pelo report.py
+RELATORIO.md    # relatório final: validação da implementação + experimentos
 ```
 
 Ordem de leitura e de dependência: `text` → `batches` → `losses` → `rnn` → `optim` → `train` → `sampling`. **Cada módulo depende só dos anteriores**; não introduza imports na direção contrária.
 
 ### Pré-processamento (`prepare_data.py` + `text.py`)
 
-Passos, nesta ordem: (1) remove cabeçalho/rodapé do Gutenberg (`*** START OF` / `*** END OF`); no TinyStories troca `<|endoftext|>` por linha em branco e corta em `--max-chars`; (2) normaliza Unicode (aspas curvas → `'` `"`, travessões → `-`, remove acentos); (3) minúsculas; (4) mantém só `a-z`, espaço, `\n` e `. , ; : ! ? ' " - ( )`, mais dígitos se `--keep-digits`; (5) junta espaços repetidos e limita a 2 quebras de linha seguidas; (6) imprime estatísticas (tamanho, vocabulário, frequência por caractere, contagem de cada caractere descartado). Meta: vocabulário ≈ 40 símbolos.
+Passos, nesta ordem: (1) remove cabeçalho/rodapé do Gutenberg (`*** START OF` / `*** END OF`); no TinyStories troca `<|endoftext|>` por linha em branco e corta em `--max-chars`; (2) normaliza Unicode (aspas curvas → `'` `"`, travessões → `-`, remove acentos); (3) minúsculas, só com `--lowercase`; (4) mantém só letras (`a-z`, e `A-Z` sem `--lowercase`), espaço, `\n` e `. , ; : ! ? ' " - ( )`, mais dígitos se `--keep-digits`; (5) junta espaços repetidos e limita a 2 quebras de linha seguidas; (6) imprime estatísticas (tamanho, vocabulário, frequência por caractere, contagem de cada caractere descartado). Vocabulário esperado: ≈ 40 símbolos em minúsculas, ≈ 65 com maiúsculas.
+
+Hoje o código ainda converte sempre para minúsculas; a flag `--lowercase` (com maiúsculas como padrão) é tarefa da Nicole (ver [Divisão do trabalho](#divisão-do-trabalho)).
 
 ### Contratos entre módulos
 
 Estes contratos permitem que Eduardo e Nicole trabalhem em paralelo. **Fechem-nos juntos na fase 0** antes de escrever código dependente; se mudarem, atualizem esta seção no mesmo commit.
 
 - **Parâmetros** (dict compartilhado pelas duas classes, convenção de vetores-linha, `V` = vocabulário, `H` = tamanho oculto): `W_xh (V, H)`, `W_hh (H, H)`, `W_hy (H, V)`, `b_h (H,)`, `b_y (V,)`. Recorrência: `h_t = tanh(x_t @ W_xh + h_{t-1} @ W_hh + b_h)`, `logits_t = h_t @ W_hy + b_y`. Gradientes usam as mesmas chaves.
-- **Perda:** entropia cruzada **média por caractere** (é o que faz a perda inicial ≈ ln(V) ≈ 3,7 para V = 40); perplexidade = `exp(perda)`.
+- **Perda:** entropia cruzada **média por caractere** (é o que faz a perda inicial ≈ ln(V): ≈ 3,6 com 37 símbolos, ≈ 4,1 com 63); perplexidade = `exp(perda)`.
 - **Modelo:** `forward(inputs, targets, h_prev) -> (loss, h_last, cache)`, `backward(cache) -> grads`, `step(char_idx, h) -> (logits, h_next)` para amostragem. `SingleRNN`: `inputs`/`targets` `(T,)`, `h` `(H,)`. `BatchedRNN`: `(B, T)` e `(B, H)`.
 - **Vocabulário** (`charrnn/text.py`): `Vocabulary.from_text(text)` monta o vocabulário com o texto inteiro, antes da divisão treino/validação; `vocab.chars` é a lista ordenada de caracteres (é o que o checkpoint guarda; `Vocabulary(chars)` reconstrói); `vocab.size` = `V`; `vocab.encode(text) -> np.ndarray int64 (N,)`, que levanta `ValueError` com caractere desconhecido; `vocab.decode(indices) -> str`. `one_hot(indices, V)` devolve float64 com forma `indices.shape + (V,)`.
 - **Lotes:** `iterate_batches(data, batch_size, seq_length)` gera `(inputs, targets)` inteiros `(B, T)`, com `targets` = `inputs` deslocado em 1 caractere, e lotes contíguos (a linha `b` do lote `k+1` continua a linha `b` do lote `k`) para o estado oculto ser levado adiante.
 - **Otimizadores:** classes com `update(params, grads)` que alteram `params` no lugar; `clip_gradients(grads, clip)` limita cada componente (`np.clip`).
 - **Checkpoint:** um `.npz` com parâmetros, vocabulário e configuração (hiperparâmetros), suficiente para `generate.py` funcionar sozinho.
 
-### Hiperparâmetros iniciais
+### Contratos para experimentos
 
-`hidden_size` 128 (256 no treino principal), `seq_length` 50, `batch_size` 32 (1 na versão sem lotes), `learning_rate` 0,1 Adagrad / 0,002 Adam, `clip` 5,0, `eval_every` 500, `sample_every` 1000 (200 caracteres), `max_minutes` 120, `seed` fixa.
+Estes contratos fazem todo run sair comparável e pronto para o relatório, sem trabalho manual depois.
+
+- **Uma variante de dados por arquivo:** `prepare_data` grava `data/processed/<dataset>.txt` (com maiúsculas) e `<dataset>-lower.txt` (com `--lowercase`), para as duas variantes coexistirem.
+- **Validação fixa:** `train_val_split` separa os últimos 10% do texto limpo **antes** de qualquer corte; `train --train-chars N` corta só o treino. Assim todos os runs de um dataset são avaliados no mesmo texto. Para variar o tamanho do treino, use `--train-chars`, não `prepare_data --max-chars`.
+- **Avaliação periódica num trecho fixo:** a cada `--eval-every` passos, a perda de validação é medida nos primeiros `--eval-chars` caracteres da validação. A validação inteira do TinyStories (~1,9 milhão de caracteres) levaria tanto tempo quanto o treino entre duas avaliações. A validação inteira roda uma vez no fim, com `scripts/evaluate.py`.
+- **Pasta do run** `runs/<run-name>/`, escrita pelo `train.py`:
+  - `config.json`: todas as flags, commit do git (`git rev-parse HEAD`), arquivo de dados, `V`, número de parâmetros, caracteres de treino e de validação, máquina (`platform.platform()`, `platform.processor()`), versões do Python e do NumPy.
+  - `log.csv`: uma linha por avaliação, com `step, elapsed_s, chars_seen, epoch, train_loss, val_loss, chars_per_s`.
+  - `samples.txt`: as amostras periódicas, cada uma com o passo em que foi gerada.
+  - `best.npz`: checkpoint de menor `val_loss` (fora do git).
+  - `summary.json`: melhor `val_loss` e em que passo e tempo ocorreu, `chars_seen`, passadas pelo treino, `chars_per_s` média, motivo da parada; o `evaluate.py` acrescenta as métricas da validação inteira.
+- **Métrica principal:** bits por caractere na validação (`bpc = perda / ln 2`). Modelos com vocabulários diferentes (E02) não se comparam pelo bpc de cada um, porque o modelo com maiúsculas também precisa prever a caixa. Para isso, `evaluate.py --fold-case` soma as probabilidades de cada par (`a` + `A`, …) e mede a perda sobre o texto em minúsculas, que é o mesmo alvo para os dois modelos. O relatório mostra as duas métricas.
+
+### Configuração base
+
+Os experimentos mudam uma variável por vez a partir desta base. Um valor só vira decisão depois do experimento que o valida.
+
+| Variável | Flag | Base provisória | Validada por |
+|---|---|---|---|
+| Caixa das letras | `prepare_data --lowercase` | maiúsculas mantidas | E02 |
+| Dígitos | `prepare_data --keep-digits` | fora | — |
+| Texto de treino | `train --data`, `--train-chars` | TinyStories, arquivo de validação inteiro (~19 MB; 90% para treino) | E03 |
+| Tamanho oculto | `--hidden-size` | 512 | E04 |
+| Passos de BPTT | `--seq-length` | 50 | E05 |
+| Otimizador e taxa | `--optimizer`, `--learning-rate` | Adam 0,002 (Adagrad: 0,1) | E06 |
+| Lote | `--batch-size` | 32 (1 na `SingleRNN`) | E07 |
+| Temperatura | `generate --temperature` | 1,0 | E08 |
+| Clipping | `--clip` | 5,0 | — |
+| Avaliação | `--eval-every`, `--eval-chars` | 500 passos, 200 mil caracteres | — |
+| Amostras | `--sample-every` | 1000 passos, 200 caracteres | — |
+| Tempo | `--max-minutes` | 20 nos experimentos, 120 no treino final | — |
+| Seed | `--seed` | 1 (segunda seed: 2) | — |
+
+Medição preliminar, a substituir pelo E01. Foi um micro-benchmark de forward + backward em NumPy no MacBook Air M4, 3 s por configuração, `seq_length` 50. Com `B = 32`: H 128 ≈ 376 mil caracteres/s, H 256 ≈ 197 mil, H 512 ≈ 84 mil, H 1024 ≈ 22 mil. Sem lotes (H 256) ≈ 12 mil. Passar de V = 37 para 63 custa ~5%. Em 2 h, H 512 vê ~600 milhões de caracteres, ~30 passadas pelo arquivo de validação inteiro.
 
 ### Datasets
 
-Desenvolvimento: `names.txt` (makemore, ~230 mil caracteres, treina em minutos) e depois Alice (Gutenberg #11, ~145 mil, 10–20 min). Treino principal: TinyStories, primeiros 1–3 MB da validação. Alternativa ao principal: Tiny Shakespeare (~1,1 milhão; 65 → 39 símbolos com minúsculas). Intermediários: Frankenstein (#84), Sherlock Holmes (#1661), Orgulho e Preconceito (#1342).
+Desenvolvimento: `names.txt` (makemore, ~230 mil caracteres, treina em minutos) e depois Alice (Gutenberg #11, ~145 mil, 10–20 min). Treino principal: TinyStories, arquivo de validação inteiro (~19 MB; o `prepare_data` já baixa o arquivo todo, basta não passar `--max-chars`). Alternativa ao principal: Tiny Shakespeare (~1,1 milhão; 65 → 39 símbolos com minúsculas). Intermediários: Frankenstein (#84), Sherlock Holmes (#1661), Orgulho e Preconceito (#1342).
 
 ## Fases e critérios de pronto
 
@@ -130,14 +179,52 @@ Cada fase só fecha quando o critério passa. Dentro de uma fase, os dois trabal
 
 | Fase | O que se constrói | Pronto quando |
 |---|---|---|
-| 0. Preparação | Estrutura, `prepare_data.py`, dois datasets | Texto limpo com ≤ ~40 símbolos e estatísticas coerentes |
+| 0. Preparação | Estrutura, `prepare_data.py`, dois datasets | Texto limpo com ≈ 40 símbolos em minúsculas (≈ 65 com maiúsculas) e estatísticas coerentes |
 | 1. Dados | `text.py`, `batches.py` | `decode(encode(t)) == t`; formas dos lotes corretas; alvo = entrada deslocada em 1 |
 | 2. Forward e perda | `rnn.py` forward (as duas classes), `losses.py` | Perda inicial ≈ ln(V) |
 | 3. Backward | BPTT nas duas classes + gradcheck | Erro relativo < 1e-5 em todos os parâmetros; Single e Batched (B=1) dão perda e gradientes iguais |
-| 4. Loop de treino | `train.py`, `optim.py` (clipping, Adagrad, Adam), log CSV, validação, checkpoint do melhor, amostras, limite de tempo | Decora um texto minúsculo (perda ~0) e gera nomes plausíveis no names.txt |
-| 5. Geração | `generate.py` (`--prime`, `--temperature`, `--length`) | Temperaturas 0,5 / 1,0 / 1,5 geram textos visivelmente diferentes |
-| 6. Benchmark e experimentos | `benchmark.py`; tabela no README variando hidden (64/128/256), seq (25/50/100) e taxa de aprendizado | Curvas de treino/validação e amostras para cada experimento |
-| 7. Acabamento | Revisão do CONCEITOS.md, `check_refs.py`, README com ordem de leitura | `check_refs` sem avisos e todos os testes passam |
+| 4. Loop de treino | `train.py` (pasta do run completa), `optim.py` (clipping, Adagrad, Adam), validação, checkpoint do melhor, amostras, limite de tempo | Decora um texto minúsculo (perda ~0) e gera nomes plausíveis no names.txt; a pasta do run tem todos os arquivos do contrato |
+| 5. Geração e avaliação | `generate.py` (`--prime`, `--temperature`, `--length`), `evaluate.py`, `report.py` | Temperaturas 0,5 / 1,0 / 1,5 geram textos visivelmente diferentes; `report.py` gera tabela e curvas de um experimento de teste |
+| 6. Experimentos | `benchmark.py` e os experimentos E01–E08 | Cada experimento tem seção completa no `RELATORIO.md`, com runs no git |
+| 7. Acabamento | Treino final (E09), `RELATORIO.md`, revisão do CONCEITOS.md, `check_refs.py`, README com ordem de leitura | `check_refs` sem avisos, todos os testes passam e o relatório está completo |
+
+## Experimentos e relatório
+
+Toda decisão do plano que pode ser medida vira um experimento, e todos entram no `RELATORIO.md`. O relatório também prova que a implementação está correta, com os números dos critérios de pronto das fases.
+
+### Protocolo
+
+1. **Antes de rodar**, escreva a seção do experimento no `RELATORIO.md`: a decisão que ele valida, a hipótese, a variável e seus valores, a configuração fixa (a base), o orçamento, as seeds e a máquina.
+2. Rode cada configuração com `--run-name <ID>-<variável><valor>-s<seed>` (por exemplo `E04-h512-s1`). O `report.py` agrupa os runs pelo prefixo do ID.
+3. Mude só a variável do experimento; o resto fica na [base](#configuração-base). Compare com o mesmo orçamento de tempo real, e registre também os caracteres vistos, para separar "aprende melhor" de "processa mais rápido".
+4. Todos os runs de uma comparação rodam **na mesma máquina**, ligada na tomada e sem outro processo pesado. O `config.json` registra a máquina. Tempos de máquinas diferentes não se comparam.
+5. Rode `evaluate.py` em cada run (validação inteira) e depois `report.py <ID>`, que gera a tabela e as curvas em `relatorio/`.
+6. Commite a pasta `runs/` (sem os `.npz`) e escreva o resultado e a conclusão no relatório. Se a diferença entre configurações for menor que a diferença entre seeds, é empate: diga isso em vez de escolher uma.
+
+### Experimentos previstos
+
+| ID | Decisão que valida | Valores | Seeds | Runs | Responsável |
+|---|---|---|---|---|---|
+| E01 | Orçamento: que tamanho de modelo cabe em 2 h | `benchmark.py`: H 128/256/512/1024 × B 1/32/128, V 37/63; mais um run de 15 min para medir a perda de velocidade quando o Air esquenta | — | — | Nicole |
+| E02 | Maiúsculas × minúsculas | `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras | 2 | 4 | Nicole |
+| E03 | Tamanho do texto de treino | `--train-chars` 1M / 3M / 10M / tudo | 1 | 4 | Eduardo |
+| E04 | Tamanho da rede | `--hidden-size` 128 / 256 / 512 / 1024 | 1 | 4 | Eduardo |
+| E05 | Passos de BPTT | `--seq-length` 25 / 50 / 100 | 1 | 3 | Nicole |
+| E06 | Otimizador e taxa | Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005 | 1 | 6 | Nicole |
+| E07 | Lote | `--batch-size` 32 / 128 | 1 | 2 | Eduardo |
+| E08 | Temperatura na geração | 0,5 / 0,8 / 1,0 / 1,5 no modelo do E09, com amostras lado a lado | — | — | Eduardo |
+| E09 | Treino final | melhor combinação de E02–E07, 120 min | 1 | 1 | Juntos |
+
+São ~23 runs de 20 min, ~8 h de máquina, mais as 2 h do E09. Se E03 e E04 apontarem para os extremos maiores, vale uma grade 2×2 (H 256/512 × treino 3M/tudo) para confirmar que a rede maior precisa de mais dados.
+
+### Estrutura do RELATORIO.md
+
+1. **Implementação validada:** erro do gradcheck por parâmetro nas duas classes, equivalência Single × Batched, perda inicial × ln(V), decorar um texto minúsculo, testes passando.
+2. **Um capítulo por experimento (E01–E08):** decisão, hipótese, configuração, tabela (bpc final, caracteres vistos, passadas, caracteres/s), curvas, amostras e conclusão.
+3. **Modelo final (E09):** configuração, curvas, bpc e amostras em três temperaturas.
+4. **Limitações:** uma máquina só, poucas seeds, orçamento curto nos experimentos.
+
+O `report.py` usa só a biblioteca padrão (sem matplotlib). Ele lê `runs/<ID>-*/`, escreve a tabela em Markdown e desenha as curvas como SVG escrito à mão: `val_loss` por caracteres vistos e por tempo, uma linha por run.
 
 ## Divisão do trabalho
 
@@ -150,17 +237,19 @@ Regra geral: **cada pessoa é dona dos módulos que escreve e das seções `[Cxx
 | 1 | `batches.py` + testes (C03, C04), usando arrays sintéticos até o `text.py` ficar pronto | Vocabulário, `encode`/`decode` em `text.py` + testes (C01, C02) |
 | 2 | `losses.py` (C06, C07); `SingleRNN` init + forward (C05, C12) | `BatchedRNN` forward (C17); ⇢ `optim.py`: SGD, Adagrad, Adam, clipping (C11, C14) |
 | 3 | `SingleRNN.backward` (C08); teste de equivalência Single × Batched com B=1 | `BatchedRNN.backward`; utilitário e testes de gradcheck para as duas classes (C13); C10 |
-| 4 | `train.py`: loop, BPTT truncado com estado levado entre lotes, validação periódica, log CSV, limite de tempo real (C09, C15) | ⇢ `checkpoint.py`; ⇢ `sampling.py` com temperatura (C16), usado pelo `train.py` para as amostras periódicas |
-| 5 | Validar o critério de temperaturas no names.txt e no Alice | `generate.py` |
-| 6 | Experimentos de `hidden_size` (64/128/256) | `benchmark.py`; experimentos de `seq_length` (25/50/100) e taxa de aprendizado |
-| 7 | Revisar as seções de Nicole no CONCEITOS.md; rodar treino principal (TinyStories) | Revisar as seções de Eduardo no CONCEITOS.md; README (como rodar, resultados, ordem de leitura) |
+| 4 | `train.py`: loop, BPTT truncado com estado levado entre lotes, validação periódica, limite de tempo real (C09, C15), todas as flags da base, `--train-chars`, `--eval-chars` e a pasta do run | ⇢ `checkpoint.py`; ⇢ `sampling.py` com temperatura (C16), usado pelo `train.py` para as amostras periódicas; ⇢ `prepare_data --lowercase` com maiúsculas como padrão (ajustar testes, C01 e C02) |
+| 5 | `report.py` (tabelas e curvas SVG); validar o critério de temperaturas no names.txt e no Alice | `generate.py`; `evaluate.py` (validação inteira, `--fold-case`) |
+| 6 | E03, E04, E07 | `benchmark.py` e E01; E02, E05, E06 |
+| 7 | E08; revisar as seções de Nicole no CONCEITOS.md | Revisar as seções de Eduardo no CONCEITOS.md; README (como rodar, resultados, ordem de leitura) |
+| Juntos | E09 e `RELATORIO.md`: cada um escreve os capítulos dos seus experimentos e a parte de implementação dos seus módulos | ← |
 
 Pontos de sincronização (um precisa do outro):
 
 - **Fim da fase 0:** contratos fechados. Sem isso, `SingleRNN` e `BatchedRNN` divergem e o teste de equivalência quebra.
 - **Fase 3:** o teste de equivalência (Eduardo) precisa das duas classes; o gradcheck (Nicole) precisa do `SingleRNN.backward`. Quem terminar antes escreve o teste contra a interface e espera o outro.
 - **Fase 4:** `train.py` (Eduardo) integra `optim.py`, `checkpoint.py` e `sampling.py` (Nicole). Como os três começam cedo (⇢), devem estar prontos quando o loop começar.
-- **Fase 6:** os experimentos dependem do `benchmark.py` para dimensionar cada treino dentro de 2 h (tempo ≈ caracteres × passadas / caracteres por segundo).
+- **Fase 5:** `evaluate.py` (Nicole) e `report.py` (Eduardo) leem a pasta do run escrita pelo `train.py` (Eduardo). O formato está nos [contratos para experimentos](#contratos-para-experimentos); quem mudar um campo atualiza o contrato no mesmo commit.
+- **Fase 6:** os experimentos dependem do E01 para dimensionar cada treino dentro do orçamento (tempo ≈ caracteres × passadas / caracteres por segundo). E09 depende das conclusões de E02–E07.
 
 Fluxo de git: uma branch por tarefa (`eduardo/batches`, `nicole/optim` etc.) e PR para `main`; o outro revisa. Antes de abrir o PR, rode os testes e o `check_refs`.
 
