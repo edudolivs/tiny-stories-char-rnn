@@ -143,6 +143,11 @@ class BatchedRNN:
         """Roda o lote inteiro. Devolve (perda média sobre os B·T caracteres, h_last (B, H), cache)."""
         inputs = np.asarray(inputs)
         batch_size, seq_length = inputs.shape
+        # sem esta checagem, um h_prev (H,) passaria por broadcast para todas as linhas sem erro
+        if np.shape(h_prev) != (batch_size, self.hidden_size):
+            raise ValueError(
+                f"h_prev deve ter forma (B, H) = {(batch_size, self.hidden_size)}, recebeu {np.shape(h_prev)}"
+            )
         # hidden_states[:, t] é o estado *antes* do passo t; hidden_states[:, 0] = h_prev
         hidden_states = np.empty((batch_size, seq_length + 1, self.hidden_size))
         hidden_states[:, 0] = h_prev

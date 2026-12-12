@@ -23,22 +23,22 @@ A RNN resume o passado $x_1, \dots, x_{t-1}$ no estado oculto $h_{t-1}$ e devolv
 
 Na posição 3, o modelo vê `l` e deve prever `l`; na posição 4, vê o mesmo `l` e deve prever `o`. Só o estado oculto (que lembra se já passou um `l` antes) permite acertar as duas.
 
-Caractere ou palavra? Nos nossos textos limpos:
+Caractere ou palavra? Nos nossos textos limpos, com maiúsculas (o padrão) e com `--lowercase`:
 
-| Dataset | Símbolos (caracteres) | Palavras distintas |
-|---|---|---|
-| names | 27 | 29.494 (cada nome conta como palavra) |
-| alice | 39 | 2.678 |
-| tinystories (3 MB) | 37 | 7.174 |
+| Dataset | Símbolos (caracteres) | Palavras distintas | Maiúsculas no texto |
+|---|---|---|---|
+| names | 27 / 27 | 29.494 / 29.494 (cada nome conta como palavra) | 0% (o arquivo já vem em minúsculas) |
+| alice | 65 / 39 | 2.962 / 2.678 | 2,6% |
+| tinystories (inteiro, 19 MB) | 65 / 39 | 13.966 / 12.218 | 2,8% |
 
-Por caractere, a saída tem cerca de 40 classes em vez de milhares, e o modelo consegue escrever palavras que nunca viu. O preço é que as sequências ficam umas 5 vezes mais longas e o modelo precisa aprender a soletrar antes de aprender a formar frases.
+Por caractere, a saída tem entre 27 e 65 classes em vez de milhares, e o modelo consegue escrever palavras que nunca viu. O preço é que as sequências ficam umas 5 vezes mais longas e o modelo precisa aprender a soletrar antes de aprender a formar frases.
 
 **Armadilhas comuns.**
 - Esquecer o deslocamento: se o alvo for o próprio caractere da entrada, a perda vai a zero e o modelo não aprende nada útil.
-- Achar que a limpeza não muda o problema: ao passar tudo para minúsculas e descartar símbolos raros, o modelo nunca vai gerar maiúsculas nem dígitos (a menos que se use `--keep-digits`). Em troca, cada classe tem mais exemplos.
-- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$) e 3,66 no alice ($V = 39$). Ver C07.
+- Achar que a limpeza não muda o problema: o que a limpeza descarta, o modelo nunca vai gerar. Sem `--keep-digits` não há dígitos. Com `--lowercase` não há maiúsculas, e em troca cada letra tem mais exemplos e o vocabulário cai de 65 para 39 símbolos. Manter as maiúsculas (o padrão) custa pouco: elas são só 2,8% do TinyStories, e 82% delas estão no começo de uma frase ou linha, onde são fáceis de prever. O E02 mede se vale a pena.
+- Comparar perdas de datasets diferentes sem olhar o vocabulário: um modelo que chuta uniformemente tem perda $\ln V$, que é 3,30 no names ($V = 27$), 3,66 no alice em minúsculas ($V = 39$) e 4,17 com maiúsculas ($V = 65$). Ver C07. Pela mesma razão, a variante com maiúsculas e a em minúsculas não se comparam pelo bpc de cada uma: o `evaluate.py --fold-case` junta as probabilidades de `a` e `A` para medir as duas no mesmo alvo.
 
-**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text`, no mesmo arquivo.
+**Onde no código:** `charrnn/text.py` → classe `Vocabulary` (procure por `[C01]`). A limpeza que define os símbolos está em `clean_text` e `allowed_chars`, no mesmo arquivo; a variante em minúsculas sai do `scripts/prepare_data.py --lowercase`, que grava `<dataset>-lower.txt`.
 
 **Para aprofundar:** Andrej Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), e o gist `min-char-rnn.py`.
 
@@ -52,10 +52,13 @@ $$x_t W_{xh} = (W_{xh})_{i,:}$$
 
 isto é, multiplicar um one-hot por $W_{xh}$ (forma $(V, H)$) apenas seleciona a linha $i$ da matriz. Cada caractere tem a sua linha de $H$ números, que o treino ajusta.
 
-**Exemplo numérico.** O vocabulário do alice tem 39 símbolos, em ordem: `\n`, espaço, `! " ' ( ) , - . : ; ?` (índices 0 a 12) e depois `a` a `z` (índices 13 a 38). Então:
+**Exemplo numérico.** O vocabulário do alice, com maiúsculas, tem 65 símbolos. A ordem é a da tabela ASCII: `\n`, espaço, `! " ' ( ) , - . : ; ?` (índices 0 a 12), `A` a `Z` (13 a 38) e `a` a `z` (39 a 64). Então:
 
-- `encode("hat")` = `[20, 13, 32]` (`h` é a 8ª letra: 13 + 7 = 20).
-- `decode([20, 13, 32])` = `"hat"`.
+- `encode("hat")` = `[46, 39, 58]` (`h` é a 8ª letra minúscula: 39 + 7 = 46).
+- `encode("Hat")` = `[20, 39, 58]`: para o modelo, `H` e `h` são símbolos tão diferentes quanto `h` e `q`.
+- `decode([46, 39, 58])` = `"hat"`.
+
+Na variante `alice-lower.txt` (39 símbolos, sem `A`–`Z`), as minúsculas ocupam os índices 13 a 38 e `encode("hat")` = `[20, 13, 32]`. O mesmo índice 20 é `H` num vocabulário e `h` no outro: um checkpoint só faz sentido com o vocabulário com que foi treinado.
 
 Com um vocabulário de 4 símbolos e $H = 3$:
 
@@ -66,7 +69,7 @@ Num lote com forma $(B, T)$, `one_hot` devolve $(B, T, V)$: um vetor para cada c
 **Armadilhas comuns.**
 - Ordem do vocabulário que muda entre execuções: iterar sobre um `set` de strings não dá sempre a mesma ordem (o hash de strings é aleatório a cada execução do Python). Por isso o vocabulário é `sorted`, e o checkpoint precisa guardar a lista de caracteres junto com os pesos; sem ela, os índices gerados não voltam para as letras certas.
 - Caractere que não está no vocabulário: se o vocabulário for montado só com parte do texto, a validação ou o `--prime` da geração podem ter um caractere que não está nele. `encode` levanta `ValueError` com o caractere em vez de seguir em silêncio. Monte o vocabulário com o texto inteiro, antes de dividir treino e validação.
-- Memória do one-hot: um lote de 32 × 50 com $V = 37$ ocupa 462 KiB em float64, quase todo de zeros. Funciona para o nosso tamanho, mas indexar `W_xh[indices]` dá o mesmo resultado sem montar os vetores.
+- Memória do one-hot: um lote de 32 × 50 com $V = 65$ ocupa 812 KiB em float64 (462 KiB com $V = 37$), quase todo de zeros. Funciona para o nosso tamanho, mas indexar `W_xh[indices]` dá o mesmo resultado sem montar os vetores.
 
 **Onde no código:** `charrnn/text.py` → `Vocabulary.__init__`, `Vocabulary.encode`, `Vocabulary.decode` e `one_hot` (procure por `[C02]`).
 
@@ -623,6 +626,54 @@ O modelo decora o treino (perda 0) já no passo 400, e a validação piora a par
 **Onde no código:** `scripts/train.py` → `train_loop`, função interna `log_evaluation` (procure por `[C15]`), que mede a validação, escreve o log e chama o gancho que salva `best.npz` quando a perda de validação melhora.
 
 **Para aprofundar:** Goodfellow, Bengio e Courville, *Deep Learning*, seção 5.2 (capacidade, overfitting e underfitting) e seção 7.8 (parada antecipada).
+
+## C16 — Amostragem com temperatura
+
+**Intuição.** Depois de treinado, o modelo dá, a cada passo, uma distribuição de probabilidade para o próximo caractere. Para gerar texto, sorteamos um caractere dessa distribuição, damos esse caractere de volta como entrada e repetimos. A temperatura é um botão que deforma a distribuição antes do sorteio. Com temperatura baixa, o caractere mais provável fica ainda mais provável, e o texto sai seguro e repetitivo. Com temperatura alta, as probabilidades se aproximam umas das outras, e o texto sai variado e cheio de erros. Com temperatura 1, o sorteio segue exatamente o que o modelo aprendeu.
+
+**Fórmulas.** Com os logits $z$ do passo e a temperatura $\tau > 0$:
+
+$$p_i(\tau) = \frac{e^{z_i/\tau}}{\sum_k e^{z_k/\tau}}$$
+
+- $\tau = 1$: a softmax normal, a distribuição do modelo.
+- $\tau \to 0$: toda a probabilidade vai para o maior logit (o argmax).
+- $\tau \to \infty$: todos os logits viram 0, e a distribuição fica uniforme.
+
+Dividir por $\tau$ não muda a ordem dos caracteres, só o quanto o primeiro se destaca. Em termos das probabilidades, $p_i(\tau) \propto p_i^{1/\tau}$. Com $\tau = 0{,}5$, por exemplo, cada probabilidade é elevada ao quadrado e depois tudo é normalizado.
+
+O texto anterior (o `prime`) passa pelo modelo como no treino, um caractere por vez: ele só serve para montar o estado oculto. O primeiro sorteio usa os logits do último caractere do prime. Sem prime, a geração começa depois de um `\n`, como no começo de uma história.
+
+**Exemplo numérico.** Logits $z = [2;\ 1;\ 0]$:
+
+| $\tau$ | $p$ | entropia (bits) |
+|---|---|---|
+| 0,25 | $[0{,}982;\ 0{,}018;\ 0{,}000]$ | 0,13 |
+| 0,5 | $[0{,}867;\ 0{,}117;\ 0{,}016]$ | 0,64 |
+| 1 | $[0{,}665;\ 0{,}245;\ 0{,}090]$ | 1,20 |
+| 2 | $[0{,}506;\ 0{,}307;\ 0{,}186]$ | 1,47 |
+| 10 | $[0{,}367;\ 0{,}332;\ 0{,}301]$ | 1,58 (o máximo é $\log_2 3 = 1{,}58$) |
+
+Com um modelo de verdade: uma `SingleRNN` com $H = 128$ treinada 20 mil passos no names.txt (1 milhão de caracteres, ~30 s), gerando 5 mil caracteres com a seed 1:
+
+| $\tau$ | nomes gerados | já existem no treino | distintos | comprimento médio |
+|---|---|---|---|---|
+| 0,5 | 772 | 58% | 55% | 5,5 |
+| 1,0 | 734 | 12% | 100% | 5,8 |
+| 1,5 | 661 | 2% | 100% | 6,5 |
+
+Com $\tau = 0{,}5$ o modelo repete nomes que já viu (`koni`, `kenshe`, `kellin`), e quase metade dos nomes gerados se repete. Com $\tau = 1{,}5$ surgem nomes que ninguém daria (`keisekytikc`, `raxop`). $\tau = 1$ fica no meio: nomes novos e plausíveis (`kamytie`, `kheran`). O E08 faz a mesma comparação no modelo final.
+
+**Armadilhas comuns.**
+- Pegar sempre o mais provável (argmax, ou $\tau \to 0$): o texto cai num laço, porque o mesmo contexto leva sempre ao mesmo próximo caractere. Sortear é o que dá variedade.
+- Dividir as **probabilidades** por $\tau$ em vez dos logits: dividir todas por um mesmo número e normalizar de novo não muda nada.
+- Usar $\tau = 0$: dá divisão por zero. A função recusa $\tau \le 0$.
+- Esquecer o estado oculto entre os passos: cada caractere precisa do $h$ que saiu do anterior, como no treino. Zerar $h$ a cada passo gera texto que só depende do último caractere.
+- Ler a qualidade do modelo pelas amostras com $\tau < 1$: elas parecem melhores do que o modelo é, porque escondem as escolhas pouco prováveis. Para comparar modelos, use o bpc na validação (C07); as amostras com $\tau = 1$ são as que mostram o modelo como ele é.
+- Sortear sem seed: o mesmo modelo dá um texto diferente a cada vez, e nenhuma amostra do relatório pode ser reproduzida. O `train.py` usa a seed do run mais o passo.
+
+**Onde no código:** `charrnn/sampling.py` → `apply_temperature` e `sample` (procure por `[C16]`).
+
+**Para aprofundar:** Karpathy, *The Unreasonable Effectiveness of Recurrent Neural Networks* (2015), seção sobre temperatura; Karpathy, gist `min-char-rnn.py` (função `sample`, sem temperatura); Hinton, Vinyals e Dean, *Distilling the Knowledge in a Neural Network* (2015), seção 2, onde a mesma softmax com temperatura aparece com outra finalidade.
 
 ## C17 — Mini-batches: o que muda nas formas das matrizes
 
