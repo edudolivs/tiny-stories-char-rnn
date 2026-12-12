@@ -3,9 +3,13 @@
 `train_val_split` separa a validação (a cauda do texto). `iterate_batches`
 corta um array de índices em lotes `(inputs, targets)` de forma `(B, T)`, em
 que a linha `b` do lote `k+1` continua exatamente a linha `b` do lote `k`.
+`iterate_eval_chunks` faz o mesmo para avaliar um trecho inteiro em paralelo.
 """
 
 import numpy as np
+
+EVAL_STREAMS = 32  # fluxos contíguos avaliados em paralelo
+EVAL_CHUNK = 100  # caracteres por pedaço; com o estado levado adiante, não muda a perda
 
 
 def _check_int_array_1d(data):
@@ -95,4 +99,30 @@ def iterate_batches(data, batch_size, seq_length):
             target_streams[:, k * seq_length:(k + 1) * seq_length],
         )
         for k in range(batches_per_pass)
+    )
+
+
+def iterate_eval_chunks(data, max_streams=EVAL_STREAMS, chunk_length=EVAL_CHUNK):
+    """Gera `(inputs, targets)` de forma `(S, ≤ chunk_length)` que cobrem `data` quase inteiro.
+
+    Serve para avaliar: o trecho vira `S = min(max_streams, alvos // chunk_length)`
+    fluxos contíguos (pelo menos 1), cada um com `L = alvos // S` alvos seguidos.
+    Os pedaços percorrem as colunas de `chunk_length` em `chunk_length`, e o último
+    pode ser mais curto. A linha `s` de um pedaço continua a linha `s` do anterior,
+    então o estado oculto é levado adiante dentro de cada fluxo. Fica de fora só o
+    fim do trecho que não fecha uma coluna: menos de `S` caracteres.
+    """
+    data = _check_int_array_1d(data)
+    if max_streams < 1 or chunk_length < 1:
+        raise ValueError(f"max_streams e chunk_length devem ser >= 1, recebeu {max_streams} e {chunk_length}")
+    num_targets = len(data) - 1
+    if num_targets < 1:
+        raise ValueError(f"data curto demais para avaliar: {len(data)} caracteres")
+    num_streams = max(1, min(max_streams, num_targets // chunk_length))
+    stream_length = num_targets // num_streams
+    # com L = alvos // S cabe exatamente um "lote" (S, L): split_into_streams dá os S fluxos
+    input_streams, target_streams = split_into_streams(data, num_streams, stream_length)
+    return (
+        (input_streams[:, start:start + chunk_length], target_streams[:, start:start + chunk_length])
+        for start in range(0, stream_length, chunk_length)
     )

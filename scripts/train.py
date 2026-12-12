@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn.batches import iterate_batches, train_val_split
+from charrnn.batches import EVAL_CHUNK, EVAL_STREAMS, iterate_batches, iterate_eval_chunks, train_val_split
 from charrnn.checkpoint import save_checkpoint
 from charrnn.optim import SGD, Adagrad, Adam, clip_gradients
 from charrnn.rnn import BatchedRNN, SingleRNN, count_params
@@ -39,8 +39,6 @@ SAMPLE_LENGTH = 200
 
 # Avaliação: fixos, e não ligados a --batch-size e --seq-length, para que runs com lotes
 # e sequências diferentes (E05, E07) sejam medidos exatamente do mesmo jeito.
-EVAL_STREAMS = 32  # fluxos contíguos avaliados em paralelo pela BatchedRNN
-EVAL_CHUNK = 100  # caracteres por pedaço; com o estado levado adiante, não muda a perda
 
 
 # ---------------------------------------------------------------- argumentos
@@ -165,21 +163,19 @@ def make_evaluator(model):
 def evaluate_loss(evaluator, val_data, eval_chars, streams=EVAL_STREAMS, chunk=EVAL_CHUNK):
     """Perda média no começo da validação (até eval_chars alvos).
 
-    O trecho é dividido em `streams` fluxos contíguos, avaliados em paralelo em pedaços
-    de `chunk` caracteres, com o estado levado adiante dentro de cada fluxo (C09), como
-    nos lotes do treino (C04). Cada fluxo começa com estado zero, e o resto do fim do
-    trecho que não forma um pedaço completo fica de fora (menos de streams × chunk).
-    Com validação curta, usa menos fluxos e pedaços menores.
+    O trecho é dividido em até `streams` fluxos contíguos, avaliados em paralelo em
+    pedaços de `chunk` caracteres (iterate_eval_chunks), com o estado levado adiante
+    dentro de cada fluxo (C09), como nos lotes do treino (C04). Cada fluxo começa com
+    estado zero; ficam de fora menos de `streams` caracteres do fim do trecho.
     """
     segment = val_data[: eval_chars + 1]
     if len(segment) < 2:
         raise ValueError("validação curta demais para avaliar")
-    num_targets = len(segment) - 1
-    streams = max(1, min(streams, num_targets // chunk))
-    chunk = min(chunk, num_targets // streams)
-    hidden = np.zeros((streams, evaluator.hidden_size))
+    hidden = None
     total_loss, total_chars = 0.0, 0
-    for inputs, targets in iterate_batches(segment, streams, chunk):
+    for inputs, targets in iterate_eval_chunks(segment, streams, chunk):
+        if hidden is None:
+            hidden = np.zeros((inputs.shape[0], evaluator.hidden_size))
         loss, hidden, _ = evaluator.forward(inputs, targets, hidden)
         total_loss += loss * targets.size
         total_chars += targets.size

@@ -4,7 +4,13 @@ import unittest
 
 import numpy as np
 
-from charrnn.batches import iterate_batches, num_batches, split_into_streams, train_val_split
+from charrnn.batches import (
+    iterate_batches,
+    iterate_eval_chunks,
+    num_batches,
+    split_into_streams,
+    train_val_split,
+)
 from charrnn.text import Vocabulary
 
 
@@ -162,6 +168,39 @@ class TestIterateBatches(unittest.TestCase):
                 self.assertEqual(start, row * len(row_text))  # e as linhas vêm em ordem
                 row_targets = "".join(vocab.decode(targets[row]) for _, targets in batches)
                 self.assertEqual(row_targets, text[start + 1:start + 1 + len(row_text)])
+
+
+
+class TestIterateEvalChunks(unittest.TestCase):
+    def test_streams_cover_the_segment_with_a_short_last_chunk(self):
+        # 27 alvos, até 3 fluxos, pedaços de 4: fluxos de 9, pedaços de 4, 4 e 1
+        data = np.arange(28)
+        chunks = list(iterate_eval_chunks(data, max_streams=3, chunk_length=4))
+        self.assertEqual([inputs.shape for inputs, _ in chunks], [(3, 4), (3, 4), (3, 1)])
+        inputs = np.concatenate([chunk[0] for chunk in chunks], axis=1)
+        targets = np.concatenate([chunk[1] for chunk in chunks], axis=1)
+        np.testing.assert_array_equal(inputs, np.arange(27).reshape(3, 9))
+        np.testing.assert_array_equal(targets, inputs + 1)
+
+    def test_less_than_one_char_per_stream_is_left_out(self):
+        chunks = list(iterate_eval_chunks(np.arange(30), max_streams=3, chunk_length=4))
+        self.assertEqual(sum(targets.size for _, targets in chunks), 27)
+
+    def test_short_segment_uses_fewer_streams(self):
+        # 350 alvos com os padrões (32 fluxos, pedaços de 100): 3 fluxos de 116
+        chunks = list(iterate_eval_chunks(np.arange(351)))
+        self.assertEqual([inputs.shape for inputs, _ in chunks], [(3, 100), (3, 16)])
+
+    def test_segment_shorter_than_a_chunk_is_one_stream(self):
+        chunks = list(iterate_eval_chunks(np.arange(12)))
+        self.assertEqual(len(chunks), 1)
+        np.testing.assert_array_equal(chunks[0][1], np.arange(1, 12)[np.newaxis])
+
+    def test_invalid_arguments_raise_on_call(self):
+        with self.assertRaises(ValueError):
+            iterate_eval_chunks(np.arange(1))
+        with self.assertRaises(ValueError):
+            iterate_eval_chunks(np.arange(10), max_streams=0)
 
 
 if __name__ == "__main__":

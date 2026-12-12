@@ -11,7 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-from charrnn.optim import SGD
+from charrnn.batches import train_val_split
+from charrnn.checkpoint import load_checkpoint
+from charrnn.optim import SGD, Adam
 from charrnn.rnn import BatchedRNN, SingleRNN
 from scripts.report import load_group
 from scripts.train import (
@@ -70,17 +72,25 @@ class FakeModel:
         self.interrupt_at = interrupt_at
 
     def forward(self, inputs, targets, h_prev):
-        if inputs.shape[0] == self.batch_size:  # treino; a avaliação usa uma sequência só
-            self.train_calls += 1
-            if self.train_calls == self.interrupt_at:
-                raise KeyboardInterrupt
-            self.hidden_seen.append(float(h_prev[0, 0]))
-            loss = math.nan if self.train_calls == self.nan_at else 1.0 / self.train_calls
-            return loss, h_prev + 1, None
-        return 1.0, h_prev + 1, None
+        # só o treino chama este forward; a avaliação usa o FakeEvaluator
+        self.train_calls += 1
+        if self.train_calls == self.interrupt_at:
+            raise KeyboardInterrupt
+        self.hidden_seen.append(float(h_prev[0, 0]))
+        loss = math.nan if self.train_calls == self.nan_at else 1.0 / self.train_calls
+        return loss, h_prev + 1, None
 
     def backward(self, cache):
         return {"w": np.ones(2)}
+
+
+class FakeEvaluator:
+    """Avaliador de mentira: perda de validação sempre 1,0."""
+
+    hidden_size = 3
+
+    def forward(self, inputs, targets, h_prev):
+        return 1.0, h_prev + 1, None
 
 
 class TrainLoopTestCase(unittest.TestCase):
@@ -100,7 +110,7 @@ class TrainLoopTestCase(unittest.TestCase):
         """Loop de treino com o modelo de mentira; 101 caracteres, B=2, T=5 dão 10 lotes por passada."""
         data = np.arange(data_length) % 7
         writer = RunWriter(self.root / "run")
-        kwargs.setdefault("evaluator", model)  # o modelo de mentira também faz a avaliação
+        kwargs.setdefault("evaluator", FakeEvaluator())
         summary = quiet(train_loop, ModelRunner(model, args.batch_size), SGD(0.1),
                         data, np.arange(30) % 7, args, writer, **kwargs)
         return summary, read_log(self.root / "run")
@@ -162,32 +172,45 @@ class TestModel(unittest.TestCase):
 
 
 class TestEvaluateLoss(unittest.TestCase):
-    def test_one_stream_equals_one_long_forward(self):
-        # levar o estado entre os pedaços dá a mesma perda média que um forward só no trecho inteiro
-        model = SingleRNN(6, 5, seed=3)
-        val = np.random.default_rng(0).integers(0, 6, size=40)
-        loss = evaluate_loss(make_evaluator(model), val, eval_chars=20, streams=1, chunk=5)
-        expected, _, _ = model.forward(val[:20], val[1:21], np.zeros(5))
-        self.assertAlmostEqual(loss, expected, places=12)
+    def assert_mean_of_streams(self, model, segment, loss, num_streams, stream_length):
+        """Confere que loss é a média de num_streams forwards contíguos, cada um do estado zero."""
+        stream_losses = [
+            model.forward(segment[b * stream_length:(b + 1) * stream_length],
+                          segment[b * stream_length + 1:(b + 1) * stream_length + 1],
+                          np.zeros(model.hidden_size))[0]
+            for b in range(num_streams)
+        ]
+        self.assertAlmostEqual(loss, np.mean(stream_losses), places=12)
 
-    def test_remainder_that_does_not_fill_a_chunk_is_left_out(self):
-        # 23 alvos com pedaços de 5: 4 pedaços completos (20 alvos); os 3 do fim ficam de fora
+    def test_one_stream_equals_one_long_forward(self):
+        # 23 alvos em pedaços de 5 (o último com 3): levar o estado entre os pedaços dá
+        # a mesma perda média que um forward só no trecho inteiro, sem perder nada
         model = SingleRNN(6, 5, seed=3)
         val = np.random.default_rng(0).integers(0, 6, size=40)
         loss = evaluate_loss(make_evaluator(model), val, eval_chars=23, streams=1, chunk=5)
-        expected, _, _ = model.forward(val[:20], val[1:21], np.zeros(5))
+        expected, _, _ = model.forward(val[:23], val[1:24], np.zeros(5))
         self.assertAlmostEqual(loss, expected, places=12)
 
     def test_streams_are_contiguous_slices_starting_from_zero_state(self):
-        # 25 alvos, 3 fluxos, pedaços de 4: 2 pedaços por fluxo, fluxos de 8, 24 alvos usados
+        # 27 alvos, 3 fluxos de 9, pedaços de 4, 4 e 1
         model = SingleRNN(6, 5, seed=3)
-        segment = np.random.default_rng(1).integers(0, 6, size=26)
-        loss = evaluate_loss(make_evaluator(model), segment, eval_chars=25, streams=3, chunk=4)
-        stream_losses = [
-            model.forward(segment[b * 8:(b + 1) * 8], segment[b * 8 + 1:(b + 1) * 8 + 1], np.zeros(5))[0]
-            for b in range(3)
-        ]
-        self.assertAlmostEqual(loss, np.mean(stream_losses), places=12)
+        segment = np.random.default_rng(1).integers(0, 6, size=28)
+        loss = evaluate_loss(make_evaluator(model), segment, eval_chars=27, streams=3, chunk=4)
+        self.assert_mean_of_streams(model, segment, loss, num_streams=3, stream_length=9)
+
+    def test_less_than_one_char_per_stream_is_left_out(self):
+        # 29 alvos em 3 fluxos: fluxos de 9 (27 alvos); os 2 do fim ficam de fora
+        model = SingleRNN(6, 5, seed=3)
+        segment = np.random.default_rng(1).integers(0, 6, size=30)
+        loss = evaluate_loss(make_evaluator(model), segment, eval_chars=29, streams=3, chunk=4)
+        self.assert_mean_of_streams(model, segment, loss, num_streams=3, stream_length=9)
+
+    def test_fewer_streams_when_the_segment_is_short(self):
+        # 350 alvos com os valores padrão (32 fluxos, pedaços de 100): 350 // 100 = 3 fluxos de 116
+        model = SingleRNN(6, 5, seed=3)
+        segment = np.random.default_rng(5).integers(0, 6, size=351)
+        loss = evaluate_loss(make_evaluator(model), segment, eval_chars=350)
+        self.assert_mean_of_streams(model, segment, loss, num_streams=3, stream_length=116)
 
     def test_same_result_whatever_class_was_trained(self):
         val = np.random.default_rng(2).integers(0, 9, size=5000)
@@ -201,8 +224,12 @@ class TestEvaluateLoss(unittest.TestCase):
         self.assertIs(evaluator.params, model.params)
         val = np.random.default_rng(0).integers(0, 6, size=300)
         before = evaluate_loss(evaluator, val, eval_chars=250)
-        model.params["b_y"] += np.arange(6.0)  # o otimizador também altera no lugar
-        self.assertNotAlmostEqual(evaluate_loss(evaluator, val, eval_chars=250), before)
+        inputs, targets = val[:50], val[1:51]
+        _, _, cache = model.forward(inputs, targets, np.zeros(5))
+        Adam(0.05).update(model.params, model.backward(cache))  # altera os pesos no lugar
+        after = evaluate_loss(evaluator, val, eval_chars=250)
+        self.assertNotAlmostEqual(after, before)
+        self.assertAlmostEqual(after, evaluate_loss(make_evaluator(model), val, eval_chars=250), places=12)
 
     def test_short_validation_uses_all_of_it(self):
         model = SingleRNN(6, 5, seed=3)
@@ -290,6 +317,19 @@ class TestMain(unittest.TestCase):
         # o report.py lê o run sem adaptação
         runs = load_group(self.runs_dir, "dev")
         self.assertEqual([run["name"] for run in runs], ["dev-tiny-s1"])
+
+    def test_batched_run_end_to_end(self):
+        # com lotes o modelo é a BatchedRNN; o best.npz reavaliado dá o best_val_loss do summary
+        run_dir = self.train("dev-b4-s1", "--batch-size", "4", "--seq-length", "10",
+                             "--eval-every", "50", "--max-steps", "150")
+        summary = json.loads((run_dir / "summary.json").read_text())
+        params, vocab, config = load_checkpoint(run_dir / "best.npz")
+        self.assertEqual(config["batch_size"], 4)
+        model = BatchedRNN(vocab.size, config["hidden_size"])
+        model.params = params
+        _, val = train_val_split(vocab.encode(TINY_TEXT))
+        loss = evaluate_loss(make_evaluator(model), val, config["eval_chars"])
+        self.assertAlmostEqual(loss, summary["best_val_loss"], places=12)
 
     def test_memorizes_a_tiny_text(self):
         # critério da fase 4: decorar um texto minúsculo (perda de treino perto de zero)
