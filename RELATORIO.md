@@ -179,7 +179,7 @@ python -m scripts.train --run-name E00-base-s1
 
 Todos os runs de E00 a E07 rodam em sequência na mesma noite, cada um seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
 
-**Mudança de ordem depois do E01.** A ordem planejada era E00, E04, E03, E05, E06, E07 e E02. O run de 15 min do E01, que usa a configuração base, mostrou picos de instabilidade com Adam 0,002 (ver o resultado do E01). Com picos, a comparação dos outros experimentos dependeria de quando cada run tem um pico, e não da variável medida. Por isso o E06 (otimizador e taxa) roda logo depois do E00, e a configuração vencedora do E06 passa a ser a base dos experimentos seguintes (E04, E03, E05, E07 e E02). Se a vencedora for outra que não Adam 0,002, o run dela no E06 faz o papel do `E00-base-s1` nas tabelas desses experimentos. Isso não custa runs a mais.
+**Mudança de ordem depois do E01.** A ordem planejada era E00, E04, E03, E05, E06, E07 e E02. O run de 15 min do E01, que usa a configuração base, mostrou picos de instabilidade com Adam 0,002 (ver o resultado do E01). Com picos, a comparação dos outros experimentos dependeria de quando cada run tem um pico, e não da variável medida. Por isso o E06 (otimizador e taxa) roda logo depois do E00, e a configuração vencedora do E06 passa a ser a base dos experimentos seguintes (E04, E03, E05, E07 e E02). Se a vencedora for outra que não Adam 0,002, o run dela no E06 faz o papel do `E00-base-s1` nas tabelas desses experimentos. Isso não custa runs a mais. A vencedora foi Adam 0,0005 (um valor acrescentado ao E06, porque 0,001 venceu na ponta da grade); a partir daí a base é Adam 0,0005, e `E06-adam0.0005-s1` faz o papel de run base nas tabelas de E02, E03, E04, E05 e E07. Um último valor, Adam 0,00025, roda no fim da noite para decidir a taxa do E09.
 
 ### E01 — Orçamento de tempo
 
@@ -241,18 +241,18 @@ Responsável: Eduardo.
 - **Decisão que valida:** Maiúsculas × minúsculas.
 - **Hipótese:** o modelo em minúsculas gasta toda a capacidade no conteúdo e não precisa prever a caixa, então deve ter bpc com caixa ignorada um pouco menor que o modelo com maiúsculas no mesmo tempo. A diferença deve ser pequena: no TinyStories a maiúscula quase sempre vem no início da frase e em nomes próprios, fácil de prever depois de `. `. As amostras com maiúsculas devem ficar mais legíveis.
 - **Variável e valores:** `--lowercase` sim / não, comparados pelo bpc com `--fold-case` e pelas amostras.
-- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só o arquivo de dados muda (`tinystories.txt` × `tinystories-lower.txt`, mesmo texto e mesma validação, os dois com 19.113.558 caracteres).
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,0005 (a vencedora do E06; ver a mudança de ordem acima), clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só o arquivo de dados muda (`tinystories.txt` × `tinystories-lower.txt`, mesmo texto e mesma validação, os dois com 19.113.558 caracteres).
 - **Orçamento:** 20 min de tempo real por run.
-- **Seeds:** 1 e 2 nas duas variantes. A diferença entre as seeds da variante com maiúsculas (`E00-base-s1` × `E02-caps-s2`, a configuração base com duas seeds) é a régua de empate de **todos** os experimentos.
+- **Seeds:** 1 e 2 nas duas variantes. A diferença entre as seeds da variante com maiúsculas (`E06-adam0.0005-s1` × `E02-caps-s2`, a configuração base com duas seeds) é a régua de empate de **todos** os experimentos.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E00-base-s1` (maiúsculas, seed 1), `E02-caps-s2`, `E02-lower-s1`, `E02-lower-s2`. Comparação pelo `full_val_bpc_folded` do `evaluate.py --fold-case` (no modelo em minúsculas ele é igual ao `full_val_bpc`). `E02-caps-s2` roda por último na noite, e a velocidade dele, comparada com a do `E00-base-s1`, mostra se a máquina mudou de velocidade ao longo da fila.
+- **Runs:** `E06-adam0.0005-s1` (maiúsculas, seed 1), `E02-caps-s2`, `E02-lower-s1`, `E02-lower-s2`. Comparação pelo `full_val_bpc_folded` do `evaluate.py --fold-case` (no modelo em minúsculas ele é igual ao `full_val_bpc`). `E02-caps-s2` roda por último na noite, e a velocidade dele, comparada com a do `E06-adam0.0005-s1`, mostra se a máquina mudou de velocidade ao longo da fila.
 
 ```bash
-python -m scripts.train --seed 2 --run-name E02-caps-s2
-python -m scripts.train --data data/processed/tinystories-lower.txt --seed 1 --run-name E02-lower-s1
-python -m scripts.train --data data/processed/tinystories-lower.txt --seed 2 --run-name E02-lower-s2
-python -m scripts.evaluate runs/E00-base-s1 runs/E02-* --fold-case
-python -m scripts.report E02 --extra runs/E00-base-s1
+python -m scripts.train --learning-rate 0.0005 --seed 2 --run-name E02-caps-s2
+python -m scripts.train --learning-rate 0.0005 --data data/processed/tinystories-lower.txt --seed 1 --run-name E02-lower-s1
+python -m scripts.train --learning-rate 0.0005 --data data/processed/tinystories-lower.txt --seed 2 --run-name E02-lower-s2
+python -m scripts.evaluate runs/E06-adam0.0005-s1 runs/E02-* --fold-case
+python -m scripts.report E02 --extra runs/E06-adam0.0005-s1
 ```
 
 - **Resultado:** (a preencher)
@@ -265,17 +265,17 @@ Responsável: Eduardo.
 - **Decisão que valida:** Tamanho do texto de treino.
 - **Hipótese:** em 20 min a H 512 vê ~100 milhões de caracteres. Com 1M ou 3M de treino isso são dezenas de passadas: a validação piora depois de um mínimo (overfitting, C15) e o melhor bpc fica pior. Com 10M e com tudo (17,2M) o modelo vê cada caractere poucas vezes e não chega a decorar; a diferença entre os dois deve ser pequena em 20 min, mas a favor do texto inteiro.
 - **Variável e valores:** `--train-chars` 1M / 3M / 10M / tudo.
-- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--train-chars` muda. A validação é a mesma em todos (a cauda fixa de 10%, separada antes do corte).
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,0005 (a vencedora do E06; ver a mudança de ordem acima), clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--train-chars` muda. A validação é a mesma em todos (a cauda fixa de 10%, separada antes do corte).
 - **Orçamento:** 20 min de tempo real por run.
 - **Seeds:** 1.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E03-t1m-s1`, `E03-t3m-s1`, `E03-t10m-s1` e `E00-base-s1` (treino inteiro).
+- **Runs:** `E03-t1m-s1`, `E03-t3m-s1`, `E03-t10m-s1` e `E06-adam0.0005-s1` (treino inteiro).
 
 ```bash
-python -m scripts.train --train-chars 1000000 --run-name E03-t1m-s1
-python -m scripts.train --train-chars 3000000 --run-name E03-t3m-s1
-python -m scripts.train --train-chars 10000000 --run-name E03-t10m-s1
-python -m scripts.report E03 --extra runs/E00-base-s1
+python -m scripts.train --learning-rate 0.0005 --train-chars 1000000 --run-name E03-t1m-s1
+python -m scripts.train --learning-rate 0.0005 --train-chars 3000000 --run-name E03-t3m-s1
+python -m scripts.train --learning-rate 0.0005 --train-chars 10000000 --run-name E03-t10m-s1
+python -m scripts.report E03 --extra runs/E06-adam0.0005-s1
 ```
 
 - **Resultado:** (a preencher)
@@ -288,17 +288,17 @@ Responsável: Eduardo.
 - **Decisão que valida:** Tamanho da rede.
 - **Hipótese:** no mesmo tempo, a rede maior aprende mais por caractere, mas processa menos caracteres (o custo cresce com H²). Espero o melhor bpc em H 512: H 128 e H 256 param por falta de capacidade, e H 1024 vê ~4× menos caracteres e não converge em 20 min. Por caracteres vistos, a ordem deve ser monotônica (maior = melhor).
 - **Variável e valores:** `--hidden-size` 128 / 256 / 512 / 1024.
-- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--hidden-size` muda.
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,0005 (a vencedora do E06; ver a mudança de ordem acima), clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--hidden-size` muda.
 - **Orçamento:** 20 min de tempo real por run.
 - **Seeds:** 1.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E04-h128-s1`, `E04-h256-s1`, `E00-base-s1` (H 512) e `E04-h1024-s1`.
+- **Runs:** `E04-h128-s1`, `E04-h256-s1`, `E06-adam0.0005-s1` (H 512) e `E04-h1024-s1`.
 
 ```bash
-python -m scripts.train --hidden-size 128 --run-name E04-h128-s1
-python -m scripts.train --hidden-size 256 --run-name E04-h256-s1
-python -m scripts.train --hidden-size 1024 --run-name E04-h1024-s1
-python -m scripts.report E04 --extra runs/E00-base-s1
+python -m scripts.train --learning-rate 0.0005 --hidden-size 128 --run-name E04-h128-s1
+python -m scripts.train --learning-rate 0.0005 --hidden-size 256 --run-name E04-h256-s1
+python -m scripts.train --learning-rate 0.0005 --hidden-size 1024 --run-name E04-h1024-s1
+python -m scripts.report E04 --extra runs/E06-adam0.0005-s1
 ```
 
 - **Resultado:** (a preencher)
@@ -311,16 +311,16 @@ Responsável: Eduardo.
 - **Decisão que valida:** Passos de BPTT.
 - **Hipótese:** com o estado levado entre lotes (C09), o modelo enxerga contexto além de `seq_length` no forward; o que muda é até onde o gradiente volta. Histórias infantis têm dependências curtas (palavras, frases), então espero empate ou pequena vantagem de 50 e 100 sobre 25. Passos de 100 dão metade das atualizações por caractere, o que pode atrasar o treino em 20 min.
 - **Variável e valores:** `--seq-length` 25 / 50 / 100.
-- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--seq-length` muda (a avaliação não depende dele: usa sempre pedaços de 100 caracteres em 32 fluxos).
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,0005 (a vencedora do E06; ver a mudança de ordem acima), clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--seq-length` muda (a avaliação não depende dele: usa sempre pedaços de 100 caracteres em 32 fluxos).
 - **Orçamento:** 20 min de tempo real por run.
 - **Seeds:** 1.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E05-seq25-s1`, `E00-base-s1` (50) e `E05-seq100-s1`.
+- **Runs:** `E05-seq25-s1`, `E06-adam0.0005-s1` (50) e `E05-seq100-s1`.
 
 ```bash
-python -m scripts.train --seq-length 25 --run-name E05-seq25-s1
-python -m scripts.train --seq-length 100 --run-name E05-seq100-s1
-python -m scripts.report E05 --extra runs/E00-base-s1
+python -m scripts.train --learning-rate 0.0005 --seq-length 25 --run-name E05-seq25-s1
+python -m scripts.train --learning-rate 0.0005 --seq-length 100 --run-name E05-seq100-s1
+python -m scripts.report E05 --extra runs/E06-adam0.0005-s1
 ```
 
 - **Resultado:** (a preencher)
@@ -332,21 +332,42 @@ Responsável: Eduardo.
 
 - **Decisão que valida:** Otimizador e taxa de aprendizado.
 - **Hipótese:** Adam converge mais rápido e chega mais baixo que Adagrad em 20 min, porque a taxa efetiva do Adagrad só diminui com o tempo. No Adam, 0,005 deve ser instável ou pior no fim e 0,001 lento; 0,002 deve ficar no meio. No Adagrad, 0,1 (o valor do `min-char-rnn`) ou 0,2 deve ser o melhor.
-- **Variável e valores:** `--optimizer` e `--learning-rate`: Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005.
+- **Variável e valores:** `--optimizer` e `--learning-rate`: Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005. Depois dos primeiros resultados, acrescentados Adam 0,0005 e 0,00025, porque o melhor valor ficou na ponta da grade.
 - **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--optimizer` e `--learning-rate` mudam.
 - **Orçamento:** 20 min de tempo real por run.
 - **Seeds:** 1.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E06-adagrad0.05-s1`, `E06-adagrad0.1-s1`, `E06-adagrad0.2-s1`, `E06-adam0.001-s1`, `E00-base-s1` (Adam 0,002) e `E06-adam0.005-s1`.
+- **Runs:** `E06-adagrad0.05-s1`, `E06-adagrad0.1-s1`, `E06-adagrad0.2-s1`, `E06-adam0.001-s1`, `E00-base-s1` (Adam 0,002) e `E06-adam0.005-s1`; depois `E06-adam0.0005-s1` e, no fim da noite, `E06-adam0.00025-s1`.
 
 ```bash
 for lr in 0.05 0.1 0.2; do python -m scripts.train --optimizer adagrad --learning-rate $lr --run-name E06-adagrad$lr-s1; done
-for lr in 0.001 0.005; do python -m scripts.train --optimizer adam --learning-rate $lr --run-name E06-adam$lr-s1; done
+for lr in 0.001 0.005 0.0005 0.00025; do python -m scripts.train --optimizer adam --learning-rate $lr --run-name E06-adam$lr-s1; done
 python -m scripts.report E06 --extra runs/E00-base-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E06.md](relatorio/E06.md) (gerada com `--extra runs/E00-base-s1`). Os runs do E06 vieram de um commit posterior ao do `E00-base-s1`, mas entre os dois só mudaram o `RELATORIO.md`, o `README.md` e o `CONCEITOS.md`, não o código.
+
+| otimizador | taxa | melhor bpc (trecho) | bpc na validação inteira | caracteres vistos | caracteres/s |
+|---|---|---|---|---|---|
+| Adagrad | 0,05 | 2,021 | 2,008 | 94,8 M | 85,7 k |
+| Adagrad | 0,1 | 2,507 | 2,533 | 94,7 M | 85,6 k |
+| Adagrad | 0,2 | 2,507 | 4,377 | 95,3 M | 86,1 k |
+| Adam | 0,0005 | 1,367 | **1,384** | 91,1 M | 82,1 k |
+| Adam | 0,001 | 1,408 | 1,431 | 91,4 M | 82,4 k |
+| Adam | 0,002 (base) | 1,595 | 1,603 | 92,8 M | 83,8 k |
+| Adam | 0,005 | 1,980 | 2,016 | 92,6 M | 83,5 k |
+| Adam | 0,00025 | (fim da noite) | | | |
+
+![E06: bpc de validação × caracteres vistos](relatorio/E06-val-chars.svg)
+
+Observações:
+- **A hipótese errou a taxa do Adam.** 0,002 não ficou no meio: cada redução da taxa melhorou o resultado, de 2,02 bpc (0,005) até 1,38 bpc (0,0005). Com 0,005 o melhor ponto foi no passo 3.500 e depois a perda explodiu (o trecho de validação chegou a 19 nats); com 0,002 houve os picos já vistos no E01 (até 2,37 nats); com 0,001 sobraram oscilações pequenas; com 0,0005 a curva desce sem saltos até o fim.
+- **Adagrad perde para todos os Adam com taxa ≤ 0,002**, e também aqui a menor taxa foi a melhor (0,05). Com 0,1 (o valor do `min-char-rnn`) e 0,2, a perda de treino estaciona em ~1,7 nats nos primeiros minutos: o primeiro passo de cada peso já tem tamanho igual à taxa (C14), grande demais para esta rede, e a memória do Adagrad não deixa o passo voltar a crescer.
+- **Adagrad 0,2 tem um modelo que falha em textos longos.** No trecho de validação ele dá 2,51 bpc, mas na validação inteira dá 4,38. O trecho é avaliado em 32 fluxos de ~6.250 caracteres; a validação inteira, em 32 fluxos de ~59.700, e o estado oculto vai sendo levado adiante. Medindo caractere a caractere, 3% dos alvos custam mais de 10 nats (o máximo foi 76 nats, uma probabilidade de ~e⁻⁷⁶): o modelo fica confiante demais e erra, de um jeito que só aparece depois de muitos passos sem zerar o estado. Nos outros runs, o bpc da validação inteira fica a menos de 0,03 do bpc do trecho.
+- A velocidade é a mesma para todos (82–86 mil caracteres/s; Adagrad é ~4% mais rápido por fazer menos contas por peso), então as diferenças vêm do que cada passo aprende, não de quantos passos cabem.
+- As amostras do Adam 0,0005 já formam frases com nomes, diálogo e pontuação ("One day, Timmy was feeling guilty with list. Tim and Sam had a girl who was still poimment."), enquanto as do Adagrad 0,05 ainda misturam pedaços de palavras ("oorilver pighted his and Jadby").
+
+- **Conclusão:** Adam vence Adagrad, e a taxa da base (0,002) era alta demais para esta rede: Adam 0,0005 dá 1,38 bpc contra 1,60, uma diferença muito maior que a variação entre seeds (ver o E02). A base dos experimentos seguintes passou a ser Adam 0,0005. A taxa do E09 sai da comparação com 0,00025, que roda no fim da noite.
 
 ### E07 — Lote
 
@@ -355,15 +376,15 @@ Responsável: Eduardo.
 - **Decisão que valida:** Tamanho do lote.
 - **Hipótese:** lote 128 processa mais caracteres por segundo (matrizes maiores aproveitam melhor a CPU), mas faz 4× menos atualizações por caractere com a mesma taxa. Em 20 min espero empate ou leve vantagem do lote 32 no bpc, e vantagem do 128 em caracteres vistos.
 - **Variável e valores:** `--batch-size` 32 / 128.
-- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--batch-size` muda (taxa de aprendizado igual, sem reescalar).
+- **Configuração fixa:** a [configuração base](#configuração-base-e-run-compartilhado): TinyStories com maiúsculas (V = 65, 17,2 milhões de caracteres de treino), H 512, `seq_length` 50, lote 32, Adam 0,0005 (a vencedora do E06; ver a mudança de ordem acima), clipping 5, avaliação a cada 500 passos em 200 mil caracteres, seed 1; só `--batch-size` muda (taxa de aprendizado igual, sem reescalar).
 - **Orçamento:** 20 min de tempo real por run.
 - **Seeds:** 1.
 - **Máquina:** a mesma do E01 (MacBook Air M4, na tomada), todos os runs em sequência numa única noite, sem outro processo pesado.
-- **Runs:** `E00-base-s1` (32) e `E07-b128-s1`.
+- **Runs:** `E06-adam0.0005-s1` (32) e `E07-b128-s1`.
 
 ```bash
-python -m scripts.train --batch-size 128 --run-name E07-b128-s1
-python -m scripts.report E07 --extra runs/E00-base-s1
+python -m scripts.train --learning-rate 0.0005 --batch-size 128 --run-name E07-b128-s1
+python -m scripts.report E07 --extra runs/E06-adam0.0005-s1
 ```
 
 - **Resultado:** (a preencher)
