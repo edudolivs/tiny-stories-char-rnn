@@ -1,0 +1,14 @@
+{
+  "best_val_loss": 0.9696607788543978,
+  "best_step": 141000,
+  "best_elapsed_s": 1190.770879791933,
+  "steps": 142101,
+  "elapsed_s": 1200.3618194999872,
+  "chars_seen": 227361600,
+  "epochs": 13.21700559033082,
+  "mean_chars_per_s": 207532.54593308692,
+  "stop_reason": "max_minutes",
+  "full_val_loss": 0.9848273523376824,
+  "full_val_bpc": 1.4208055373493822,
+  "full_val_bpc_folded": 1.4068837886574075
+}

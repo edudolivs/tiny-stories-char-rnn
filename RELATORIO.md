@@ -179,7 +179,7 @@ python -m scripts.train --run-name E00-base-s1
 
 Todos os runs de E00 a E07 rodam em sequência na mesma noite, cada um seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
 
-**Mudança de ordem depois do E01.** A ordem planejada era E00, E04, E03, E05, E06, E07 e E02. O run de 15 min do E01, que usa a configuração base, mostrou picos de instabilidade com Adam 0,002 (ver o resultado do E01). Com picos, a comparação dos outros experimentos dependeria de quando cada run tem um pico, e não da variável medida. Por isso o E06 (otimizador e taxa) roda logo depois do E00, e a configuração vencedora do E06 passa a ser a base dos experimentos seguintes (E04, E03, E05, E07 e E02). Se a vencedora for outra que não Adam 0,002, o run dela no E06 faz o papel do `E00-base-s1` nas tabelas desses experimentos. Isso não custa runs a mais. A vencedora foi Adam 0,0005 (um valor acrescentado ao E06, porque 0,001 venceu na ponta da grade); a partir daí a base é Adam 0,0005, e `E06-adam0.0005-s1` faz o papel de run base nas tabelas de E02, E03, E04, E05 e E07. Um último valor, Adam 0,00025, roda no fim da noite para decidir a taxa do E09.
+**Mudança de ordem depois do E01.** A ordem planejada era E00, E04, E03, E05, E06, E07 e E02. O run de 15 min do E01, que usa a configuração base, mostrou picos de instabilidade com Adam 0,002 (ver o resultado do E01). Com picos, a comparação dos outros experimentos dependeria de quando cada run tem um pico, e não da variável medida. Por isso o E06 (otimizador e taxa) roda logo depois do E00, e a configuração vencedora do E06 passa a ser a base dos experimentos seguintes (E04, E03, E05, E07 e E02). Se a vencedora for outra que não Adam 0,002, o run dela no E06 faz o papel do `E00-base-s1` nas tabelas desses experimentos. Isso não custa runs a mais. A vencedora foi Adam 0,0005 (um valor acrescentado ao E06, porque 0,001 venceu na ponta da grade); a partir daí a base é Adam 0,0005, e `E06-adam0.0005-s1` faz o papel de run base nas tabelas de E02, E03, E04, E05 e E07. Um último valor, Adam 0,00025, rodou no fim da noite para decidir a taxa do E09, e perdeu para 0,0005.
 
 ### E01 — Orçamento de tempo
 
@@ -255,8 +255,25 @@ python -m scripts.evaluate runs/E06-adam0.0005-s1 runs/E02-* --fold-case
 python -m scripts.report E02 --extra runs/E06-adam0.0005-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E02.md](relatorio/E02.md). Os runs do E02 vieram de um commit posterior ao do `E06-adam0.0005-s1`, mas entre os dois só mudou o `RELATORIO.md`.
+
+| run | caixa | seed | V | bpc (validação inteira) | bpc com caixa ignorada | caracteres vistos | caracteres/s |
+|---|---|---|---|---|---|---|---|
+| `E06-adam0.0005-s1` | maiúsculas | 1 | 65 | 1,384 | 1,371 | 91,1 M | 82,1 k |
+| `E02-caps-s2` | maiúsculas | 2 | 65 | 1,383 | 1,370 | 87,6 M | 79,0 k |
+| `E02-lower-s1` | minúsculas | 1 | 39 | 1,392 | 1,392 | 92,9 M | 83,5 k |
+| `E02-lower-s2` | minúsculas | 2 | 39 | 1,386 | 1,386 | 92,5 M | 83,2 k |
+
+![E02: bpc de validação × caracteres vistos](relatorio/E02-val-chars.svg)
+
+Observações:
+- **Régua de empate.** Entre as duas seeds da mesma configuração, o bpc da validação inteira mudou 0,001 (maiúsculas: 1,3843 × 1,3832) e 0,006 (minúsculas: 1,3919 × 1,3863). Com só dois pares é uma régua grosseira, mas é a que existe: daqui em diante, uma diferença de até ~0,006 bpc na validação inteira conta como empate.
+- **A hipótese errou o sentido.** Pela métrica comum (caixa ignorada, o mesmo alvo para os dois), o modelo com maiúsculas é melhor: 1,370 em média contra 1,389, uma diferença de 0,019 bpc, três vezes a régua. Ele ganha até sem ignorar a caixa (1,384 contra 1,389), ou seja, mesmo tendo que prever também a caixa. E ganha vendo menos caracteres (o V = 39 é ~4% mais rápido, como medido no E01).
+- **Prever a caixa custa pouco:** no modelo com maiúsculas, ignorar a caixa baixa o bpc em só 0,014 bit por caractere. A maiúscula quase sempre é previsível (início de frase, nomes).
+- Uma explicação possível, que este experimento não testa: a maiúscula funciona como uma marca de contexto (início de frase, nome próprio) que ajuda a prever as letras seguintes, e em minúsculas essa informação some do texto de entrada.
+- As amostras com maiúsculas ficam mais fáceis de ler, com frases e nomes marcados ("Lily ran to the tepchap to them in. Tim felt a surprise."); em minúsculas, as frases se emendam ("they felt enjoyed daray. it was hum and sang with her").
+
+- **Conclusão:** manter as maiúsculas (a base). Elas ganham na métrica comum por uma margem maior que a diferença entre seeds, e as amostras ficam mais legíveis.
 
 ### E03 — Tamanho do texto de treino
 
@@ -278,8 +295,24 @@ python -m scripts.train --learning-rate 0.0005 --train-chars 10000000 --run-name
 python -m scripts.report E03 --extra runs/E06-adam0.0005-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E03.md](relatorio/E03.md). As perdas de treino e de validação no fim são as da última linha do `log.csv`, em nats (o treino é a média dos últimos 500 passos; a validação, o trecho de 200 mil caracteres).
+
+| treino | passadas | melhor bpc (trecho) | passo do melhor | treino × validação no fim (nats) | bpc (validação inteira) |
+|---|---|---|---|---|---|
+| 1 M | 89 | 1,808 | 14.500 de 55.673 | 0,821 × 1,295 | 1,763 |
+| 3 M | 30 | 1,527 | 48.500 de 55.500 | 0,898 × 1,069 | 1,500 |
+| 10 M | 8,8 | 1,403 | 54.000 de 54.937 | 0,926 × 0,987 | 1,395 |
+| tudo (17,2 M) | 5,3 | 1,367 | 56.000 de 56.943 | 0,922 × 0,948 | **1,384** |
+
+![E03: bpc de validação × caracteres vistos](relatorio/E03-val-chars.svg)
+
+Observações:
+- **Overfitting com 1M, como previsto (C15).** A validação chega ao mínimo no passo 14.500 (~23 passadas) e depois sobe, enquanto a perda de treino continua caindo: no fim, 0,82 nats no treino e 1,30 na validação. O `best.npz` guarda o modelo do mínimo, mas mesmo ele fica 0,38 bpc atrás do treino inteiro. As amostras parecem boas ("Lily got on a slide, and thought it barked a big naugh to play basked"), porque o modelo aprendeu bem o pouco texto que viu; a validação mostra que ele não generaliza tão bem.
+- **Com 3M, o começo do overfitting:** o mínimo vem perto do fim, mas a diferença entre treino e validação já é de 0,17 nats.
+- **10M já perde para o texto inteiro.** A hipótese esperava diferença pequena, e ela é pequena na validação inteira (0,011 bpc), mas fica acima da régua do E02 (~0,006). Também não vem só da velocidade: o run de 10M rodou a 79 mil caracteres/s (contra 82 mil do base) e viu 3% menos caracteres, mas no mesmo intervalo de caracteres vistos (75–80 M) o trecho de validação dá 1,426 bpc contra 1,397 do texto inteiro. Com 8,8 passadas a diferença entre treino e validação (0,06 nats) já é o dobro da do texto inteiro (0,026).
+- Os quatro runs veem praticamente os mesmos caracteres (88–91 milhões): o que muda é quantas vezes cada caractere é repetido.
+
+- **Conclusão:** usar o texto de treino inteiro (a base). A ordem é monotônica, e no E09 o problema fica maior: em 2 h a H 512 dá ~33 passadas pelos 17,2 milhões de caracteres, mais que as 30 em que o run de 3M já mostra overfitting. Mais texto (por exemplo, o arquivo de treino do TinyStories, de ~1,9 GB, em vez do de validação) provavelmente melhoraria o modelo final, mas fica fora do escopo e do orçamento.
 
 ### E04 — Tamanho da rede
 
@@ -301,8 +334,27 @@ python -m scripts.train --learning-rate 0.0005 --hidden-size 1024 --run-name E04
 python -m scripts.report E04 --extra runs/E06-adam0.0005-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E04.md](relatorio/E04.md). As quatro últimas colunas são o trecho de validação (em nats, a última avaliação antes da marca) quando cada run tinha visto o mesmo número de caracteres, para separar "aprende melhor" de "processa mais rápido".
+
+| H | parâmetros | caracteres vistos | passadas | bpc (validação inteira) | trecho com 10 M | com 20 M | com 28 M | com 90 M |
+|---|---|---|---|---|---|---|---|---|
+| 128 | 33 k | 440 M | 25,6 | 1,593 | 1,480 | 1,329 | 1,296 | 1,163 |
+| 256 | 99 k | 227 M | 13,2 | 1,421 | 1,345 | 1,182 | 1,154 | 1,022 |
+| 512 | 329 k | 91,1 M | 5,3 | **1,384** | 1,233 | 1,091 | 1,062 | 0,947 |
+| 1024 | 1,18 M | 28,8 M | 1,7 | 1,502 | 1,193 | 1,071 | 1,032 | — |
+
+![E04: bpc de validação × caracteres vistos](relatorio/E04-val-chars.svg)
+
+![E04: bpc de validação × tempo](relatorio/E04-val-time.svg)
+
+Observações:
+- **A hipótese acertou nos dois sentidos.** No mesmo tempo, H 512 é a melhor (1,384 bpc), à frente de H 256 (1,421), H 1024 (1,502) e H 128 (1,593). No mesmo número de caracteres, a ordem é monotônica: a rede maior sempre aprende mais com o mesmo texto (com 28 milhões de caracteres, 1,032 nats na H 1024 contra 1,062 na H 512).
+- **H 1024 perde por velocidade, não por capacidade.** Ela treinou a 26 mil caracteres/s (a projeção do E01 era 25,6 mil) e viu só 28,8 milhões de caracteres, 1,7 passada; a curva ainda descia rápido quando o tempo acabou.
+- **H 128 e H 256 têm velocidade de sobra e capacidade de menos.** H 128 viu 440 milhões de caracteres (25 passadas) e a curva estava quase plana: a diferença entre treino e validação no fim é pequena (1,08 × 1,10 nats), ou seja, ela não decora, só não tem como aprender mais. As amostras mostram isso: palavras quase certas sem frase ("One day, Sushing crayod and hoped on the ball. It was realy.").
+- **A grade 2×2 não roda.** O CLAUDE.md previa uma grade H × treino só se E03 e E04 apontassem para os extremos maiores. O E03 aponta (texto inteiro), mas o E04 não (H 512, e não 1024).
+- **Fica uma dúvida para o E09.** Em 2 h, a H 1024 veria ~180 milhões de caracteres (11 passadas) e a H 512, ~560 milhões (33 passadas). Pela tabela, quando a H 512 triplica os caracteres vistos (de 28 para 90 milhões), ganha 0,115 nats, quase quatro vezes a vantagem da H 1024 no mesmo número de caracteres (0,030). Isso pesa a favor da H 512, mas não decide: em 2 h, a H 512 entra na faixa de passadas em que o E03 mostrou overfitting, e a H 1024 não. Responder exigiria dois treinos de 2 h, fora do orçamento.
+
+- **Conclusão:** manter H 512 (a base), que vence com 20 min e é a aposta mais segura para 2 h. A comparação com H 1024 num orçamento de 2 h fica registrada como pergunta em aberto nas limitações.
 
 ### E05 — Passos de BPTT
 
@@ -323,8 +375,23 @@ python -m scripts.train --learning-rate 0.0005 --seq-length 100 --run-name E05-s
 python -m scripts.report E05 --extra runs/E06-adam0.0005-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E05.md](relatorio/E05.md). A coluna "trecho com 75–80 M" é a média das avaliações do trecho de validação feitas enquanto cada run estava entre 75 e 80 milhões de caracteres vistos, em bpc.
+
+| `seq_length` | passos | caracteres vistos | caracteres/s | melhor bpc (trecho) | trecho com 75–80 M | bpc (validação inteira) |
+|---|---|---|---|---|---|---|
+| 25 | 99.580 | 79,7 M | 77,0 k | 1,377 | 1,402 | 1,400 |
+| 50 | 56.943 | 91,1 M | 82,1 k | 1,367 | 1,397 | **1,384** |
+| 100 | 29.437 | 94,2 M | 81,7 k | 1,376 | 1,409 | 1,394 |
+
+![E05: bpc de validação × caracteres vistos](relatorio/E05-val-chars.svg)
+
+Observações:
+- **No tempo, 50 vence por pouco:** 0,016 bpc sobre 25 e 0,010 sobre 100, as duas acima da régua do E02 (~0,006), mas não muito.
+- **Por caractere, 25 e 50 empatam.** Com os mesmos 75–80 milhões de caracteres vistos, 25 passos dão 1,402 bpc e 50 dão 1,397, menos que a diferença entre as seeds da base no mesmo intervalo (1,397 × 1,401). A desvantagem de 25 no fim vem da velocidade: o run processou 6% menos caracteres por segundo que o base e viu 11 milhões de caracteres a menos. Uma parte disso é custo fixo por passo (Python e atualização dos pesos, divididos por metade dos caracteres); outra parte é a deriva de velocidade da noite, porque os runs com 50 passos que rodaram na mesma faixa de horário (E03) ficaram em 79–80 mil caracteres/s, e não nos 82 mil do base (ver as limitações).
+- **100 passos aprende um pouco menos por caractere** (1,409 no mesmo intervalo), o efeito esperado de fazer metade das atualizações. Ver mais longe com o gradiente não compensou no TinyStories, cujas dependências são curtas. O estado levado entre lotes (C09) já dá ao forward o contexto de antes da janela.
+- Nas amostras dos três runs a estrutura das histórias aparece da mesma forma ("Once upon a time, there was a little boy named Twmey." no de 25 passos).
+
+- **Conclusão:** manter 50 passos (a base). Contra 25, a vantagem é de velocidade, não de aprendizado; contra 100, os dois efeitos são pequenos.
 
 ### E06 — Otimizador e taxa
 
@@ -356,18 +423,18 @@ python -m scripts.report E06 --extra runs/E00-base-s1
 | Adam | 0,001 | 1,408 | 1,431 | 91,4 M | 82,4 k |
 | Adam | 0,002 (base) | 1,595 | 1,603 | 92,8 M | 83,8 k |
 | Adam | 0,005 | 1,980 | 2,016 | 92,6 M | 83,5 k |
-| Adam | 0,00025 | (fim da noite) | | | |
+| Adam | 0,00025 | 1,406 | 1,418 | 87,4 M | 78,9 k |
 
 ![E06: bpc de validação × caracteres vistos](relatorio/E06-val-chars.svg)
 
 Observações:
-- **A hipótese errou a taxa do Adam.** 0,002 não ficou no meio: cada redução da taxa melhorou o resultado, de 2,02 bpc (0,005) até 1,38 bpc (0,0005). Com 0,005 o melhor ponto foi no passo 3.500 e depois a perda explodiu (o trecho de validação chegou a 19 nats); com 0,002 houve os picos já vistos no E01 (até 2,37 nats); com 0,001 sobraram oscilações pequenas; com 0,0005 a curva desce sem saltos até o fim.
+- **A hipótese errou a taxa do Adam.** 0,002 não ficou no meio: cada redução da taxa melhorou o resultado, de 2,02 bpc (0,005) até 1,38 bpc (0,0005); só 0,00025 voltou a piorar (1,42), por lentidão. Com 0,005 o melhor ponto foi no passo 3.500 e depois a perda explodiu (o trecho de validação chegou a 19 nats); com 0,002 houve os picos já vistos no E01 (até 2,37 nats); com 0,001 sobraram oscilações pequenas; com 0,0005 a curva desce sem saltos até o fim.
 - **Adagrad perde para todos os Adam com taxa ≤ 0,002**, e também aqui a menor taxa foi a melhor (0,05). Com 0,1 (o valor do `min-char-rnn`) e 0,2, os primeiros 500 passos têm perda de treino média de 4,9 e 15,2 nats, acima até do chute uniforme (ln 65 = 4,17): o primeiro passo de cada peso tem tamanho igual à taxa (C14), grande demais para esta rede. Depois a perda desce devagar e termina em ~1,77 nats, porque a soma dos quadrados guardada pelo Adagrad, inflada por esse começo, deixa os passos pequenos para sempre.
 - **Adagrad 0,2 tem um modelo que falha em textos longos.** No trecho de validação ele dá 2,51 bpc, mas na validação inteira dá 4,38. O trecho é avaliado em 32 fluxos de ~6.250 caracteres; a validação inteira, em 32 fluxos de ~59.700, e o estado oculto vai sendo levado adiante. Medindo caractere a caractere, 3% dos alvos custam mais de 10 nats (o máximo foi 76 nats, uma probabilidade de ~e⁻⁷⁶): o modelo fica confiante demais e erra, de um jeito que só aparece depois de muitos passos sem zerar o estado. Nos outros runs, o bpc da validação inteira fica a menos de 0,04 do bpc do trecho.
 - A velocidade é a mesma para todos (82–86 mil caracteres/s; Adagrad é ~4% mais rápido por fazer menos contas por peso), então as diferenças vêm do que cada passo aprende, não de quantos passos cabem.
 - As amostras do Adam 0,0005 já formam frases com nomes, diálogo e pontuação ("One day, Timmy was feeling guilty with list. Tim and Sam had a girl who was still poimment."), enquanto as do Adagrad 0,05 ainda misturam pedaços de palavras ("oorilver pighted his and Jadby").
 
-- **Conclusão:** Adam vence Adagrad, e a taxa da base (0,002) era alta demais para esta rede: Adam 0,0005 dá 1,38 bpc contra 1,60, uma diferença muito maior que a variação entre seeds (ver o E02). A base dos experimentos seguintes passou a ser Adam 0,0005. A taxa do E09 sai da comparação com 0,00025, que roda no fim da noite.
+- **Conclusão:** Adam vence Adagrad, e a taxa da base (0,002) era alta demais para esta rede: Adam 0,0005 dá 1,38 bpc contra 1,60, uma diferença muito maior que a variação entre seeds (ver o E02). A base dos experimentos seguintes passou a ser Adam 0,0005. Adam 0,00025, rodado no fim da noite, ficou atrás (1,418 bpc) e não só por ter visto menos caracteres: com os mesmos 75–80 milhões de caracteres vistos, o trecho de validação dá 1,431 bpc contra 1,397 do 0,0005. A curva desce sem saltos, só mais devagar. A taxa do E09 é 0,0005.
 
 ### E07 — Lote
 
@@ -387,8 +454,21 @@ python -m scripts.train --learning-rate 0.0005 --batch-size 128 --run-name E07-b
 python -m scripts.report E07 --extra runs/E06-adam0.0005-s1
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** tabela completa e curvas em [relatorio/E07.md](relatorio/E07.md).
+
+| lote | passos | caracteres vistos | caracteres/s | melhor bpc (trecho) | trecho com 75–80 M | bpc (validação inteira) |
+|---|---|---|---|---|---|---|
+| 32 | 56.943 | 91,1 M | 82,1 k | 1,367 | 1,397 | **1,384** |
+| 128 | 15.593 | 99,8 M | 85,0 k | 1,413 | 1,466 | 1,423 |
+
+![E07: bpc de validação × caracteres vistos](relatorio/E07-val-chars.svg)
+
+Observações:
+- **Lote 128 processa só 4% mais caracteres por segundo** (o E01 previa 6%), mas faz 3,7× menos atualizações. Com a mesma taxa, cada atualização usa a média de mais exemplos, então o gradiente tem menos ruído, mas o passo não fica maior. O resultado é aprender menos por caractere (1,466 contra 1,397 bpc no mesmo intervalo) e terminar 0,039 bpc atrás, seis vezes a régua do E02.
+- A hipótese esperava empate ou leve vantagem do 32; a vantagem foi clara. Com o lote 128, a taxa de aprendizado precisaria subir junto para comparar de igual para igual. Isso seria outro experimento, e o E06 já mostrou que taxas maiores deixam o Adam instável nesta rede.
+- As amostras do lote 128 estão um degrau atrás ("the little mill rellect homes again. She runs to see what was stun.").
+
+- **Conclusão:** manter o lote 32 (a base).
 
 ### E08 — Temperatura na geração
 
