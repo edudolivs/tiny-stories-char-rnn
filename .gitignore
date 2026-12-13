@@ -7,3 +7,5 @@ __pycache__/
 
 # checkpoints dos runs: grandes e recriáveis; o resto da pasta do run vai para o git
 runs/**/*.npz
+# exceção: o modelo final (2,5 MB), para gerar texto sem treinar 2 h
+!runs/E09-final-s1/best.npz

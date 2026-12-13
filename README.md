@@ -38,6 +38,12 @@ python -m scripts.prepare_data tinystories --lowercase
 
 No Python do python.org para macOS, um `CERTIFICATE_VERIFY_FAILED` no download se resolve rodando `Install Certificates.command`, da pasta do Python em Aplicativos (ou baixando o arquivo à mão para `data/raw/<dataset>.txt`, que o script reaproveita).
 
+Gerar texto com o modelo final, que está no repositório (`runs/E09-final-s1/best.npz`, 2,5 MB; os checkpoints dos outros runs ficam fora do git):
+
+```bash
+python -m scripts.generate runs/E09-final-s1 --prime "Once upon a time" --temperature 0.8 --length 500
+```
+
 Treinar. Cada run grava `runs/<run-name>/` com a configuração, o log, as amostras, o resumo e o melhor checkpoint (`best.npz`):
 
 ```bash
