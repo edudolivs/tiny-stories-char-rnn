@@ -4,7 +4,13 @@ Uma char-RNN (RNN simples, sem LSTM) escrita à mão em Python, só com NumPy e 
 
 ## Resultados
 
-(a preencher com o modelo final)
+O modelo final (`runs/E09-final-s1`) é uma RNN com 512 unidades ocultas e 329 mil parâmetros, treinada por 2 h na CPU de um MacBook Air M4. Ela viu 535 milhões de caracteres, ~31 passadas pelos 17,2 milhões de caracteres de treino do TinyStories. Na validação inteira, chega a **1,310 bits por caractere** (perplexidade 2,48 por caractere; o chute uniforme entre os 65 símbolos custa 6,02 bits). Com temperatura 0,8 e `--prime "Once upon a time"`:
+
+> Once upon a time, there was a good friend. I will not find it." Anna thanked Benny found a big spider of other laugh. The favorite cake to help her. They said goodbye, but he was ready to help him.
+
+As palavras e a gramática local saem quase sempre certas (97,6% das palavras geradas existem no texto de treino), mas as frases não formam uma história: é o limite de uma RNN simples por caractere.
+
+A configuração foi escolhida por nove experimentos (E01–E09), um por decisão: orçamento de tempo, maiúsculas, tamanho do texto, tamanho da rede, passos de BPTT, otimizador e taxa, lote, temperatura e o treino final. Todos estão no [RELATORIO.md](RELATORIO.md), com tabelas, curvas e amostras. A primeira seção do relatório prova que a implementação está correta: gradcheck com erro relativo < 1e-5 em todos os parâmetros, e as duas RNNs dando os mesmos gradientes.
 
 ## Como rodar
 

@@ -10,7 +10,7 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, `sampling.py`, `checkpoint.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `generate.py`, o `evaluate.py`, o `benchmark.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
+Estado: projeto completo. Todo o código está na `main`: limpeza de texto e `prepare_data.py`, `charrnn/` inteiro (vocabulário, lotes, perdas, as duas RNNs com o gradcheck, otimizadores, amostragem, checkpoint) e os scripts `train`, `evaluate`, `generate`, `benchmark`, `report` e `check_refs`. Os experimentos E01–E09 rodaram (dezembro de 2026), com os runs em `runs/`, as tabelas e curvas em `relatorio/` e os resultados no `RELATORIO.md`; o modelo final é o `runs/E09-final-s1` (1,310 bpc; o `best.npz` fica só na máquina de quem treinou). Atualize este arquivo se algo mudar na implementação.
 
 Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
@@ -162,7 +162,7 @@ Os experimentos mudam uma variável por vez a partir desta base. Um valor só vi
 | Passos de BPTT | `--seq-length` | 50 | E05 |
 | Otimizador e taxa | `--optimizer`, `--learning-rate` | Adam 0,0005, padrão do `train.py` (Adagrad: 0,1) | E06 |
 | Lote | `--batch-size` | 32 (1 na `SingleRNN`) | E07 |
-| Temperatura | `generate --temperature` | 1,0 | E08 |
+| Temperatura | `generate --temperature` | 1,0 (padrão, a distribuição do modelo; 0,8 dá o texto mais legível) | E08 |
 | Clipping | `--clip` | 5,0 | — |
 | Avaliação | `--eval-every`, `--eval-chars` | 500 passos, 200 mil caracteres | — |
 | Amostras | `--sample-every` | 1000 passos, 200 caracteres | — |
@@ -245,7 +245,7 @@ Regra geral: **cada pessoa é dona dos módulos que escreve e das seções `[Cxx
 | 4 | `train.py`: loop, BPTT truncado com estado levado entre lotes, validação periódica, limite de tempo real (C09, C15), todas as flags da base, `--train-chars`, `--eval-chars` e a pasta do run | ⇢ `checkpoint.py`; ⇢ `sampling.py` com temperatura (C16), usado pelo `train.py` para as amostras periódicas; ⇢ `prepare_data --lowercase` com maiúsculas como padrão (ajustar testes, C01 e C02) |
 | 5 | `report.py` (tabelas e curvas SVG) | — |
 
-As fases 0 a 4 e o `report.py` estão prontos. O restante foi redividido em duas etapas seguidas: a da Nicole, agora, termina tudo de que os experimentos dependem; a do Eduardo, depois, roda os experimentos e fecha o projeto de uma vez.
+Todas as fases estão prontas: a etapa A (Nicole) e a etapa B (Eduardo, experimentos, relatório e README) foram concluídas. A divisão abaixo fica como registro. Depois das fases 0 a 4 e do `report.py`, o restante foi redividido em duas etapas seguidas: a da Nicole, agora, termina tudo de que os experimentos dependem; a do Eduardo, depois, roda os experimentos e fecha o projeto de uma vez.
 
 **Etapa A — Nicole, agora (fases 4 e 5 e preparação da 6):**
 

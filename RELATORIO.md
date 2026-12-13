@@ -4,6 +4,14 @@ Relatório final do projeto: a primeira parte prova que a implementação está 
 
 Métrica principal: bits por caractere na validação (`bpc = perda / ln 2`).
 
+**Resumo.** O modelo final (E09: H 512, Adam 0,0005, lote 32, 50 passos de BPTT, TinyStories com maiúsculas, 2 h num MacBook Air M4) chega a **1,310 bpc** na validação inteira, contra 6,02 do chute uniforme. Os experimentos, de 20 min cada, mostraram que:
+- a taxa do Adam era o que mais importava: 0,002 era instável, e 0,0005 ganhou 0,22 bpc (E06);
+- manter as maiúsculas é melhor até na métrica que ignora a caixa (E02);
+- mais texto de treino sempre ajudou (E03);
+- H 512 é o melhor tamanho no tempo dado, embora H 1024 aprenda mais por caractere (E04);
+- 50 passos de BPTT e lote 32 ganham por pouco, mais por velocidade que por aprendizado (E05, E07);
+- temperatura 0,8 dá o texto mais legível (E08).
+
 ## 1. Implementação validada
 
 ### Gradcheck por parâmetro
@@ -490,17 +498,57 @@ python -m scripts.generate runs/E09-final-s1 --temperature 0.5 0.8 1.0 1.5 --len
 python -m scripts.generate runs/E09-final-s1 --temperature 0.5 0.8 1.0 1.5 --length 400 --seed 1 --prime "Once upon a time"
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** as amostras completas, com e sem `--prime`, estão em [relatorio/E08-sem-prime.txt](relatorio/E08-sem-prime.txt) e [relatorio/E08-prime.txt](relatorio/E08-prime.txt). Para ter um número além da leitura, gerei mais cinco amostras de 4.000 caracteres por temperatura (seeds 1 a 5, sem `--prime`), separei as palavras (sequências de letras, em minúsculas) e contei quantas existem no texto de treino e quantas são distintas:
+
+| temperatura | palavras | existem no treino | distintas |
+|---|---|---|---|
+| 0,5 | 4.213 | 99,4% | 13,1% |
+| 0,8 | 4.113 | 97,6% | 20,4% |
+| 1,0 | 3.959 | 93,1% | 26,9% |
+| 1,5 | 3.613 | 72,7% | 47,2% |
+
+Começo das amostras com `--prime "Once upon a time"`, mesma seed nas quatro:
+
+| temperatura | amostra |
+|---|---|
+| 0,5 | Once upon a time, there was a good friend. You are very noisy. You have to be careful. The bird was very happy. He was so happy and said, "I have a tree. It is not nice." The moral of the story is that we have to clean up the butterfly. |
+| 0,8 | Once upon a time, there was a good friend. I will not find it." Anna thanked Benny found a big spider of other laugh. The favorite cake to help her. They said goodbye, but he was ready to help him. |
+| 1,0 | Once upon a time, there was a gold chalous. How does not want to resist the day." But Lily and her friend, Jack and his mom was expensive. One day, they went inside and the dolls were dull. |
+| 1,5 | Once upon a time, it look play" Tom said. He walking in the snow too, afthroo move orselves outside when he had an ided. He zipalos indingh big big work. |
+
+Observações:
+- **A hipótese se confirmou.** Com 0,5, quase toda palavra existe (99,4%), mas o texto gira em torno das mesmas frases: só 13% das palavras são distintas, e "was so happy", "The moral of the story is" e "You have to be careful" voltam várias vezes. Com 1,5, um quarto das palavras é inventado ("afthroo", "zipalos") e a pontuação se desfaz.
+- **Entre 0,8 e 1,0 está o equilíbrio.** Com 0,8, 97,6% das palavras existem e a variedade é 1,5 vez a de 0,5; as frases têm sujeito e verbo, mas ainda não fazem sentido juntas. Com 1,0, a variedade sobe mais e aparecem ~7% de palavras inventadas ("favmiver"), o preço de amostrar a distribuição do modelo sem ajuste.
+- A mesma seed faz as quatro amostras começarem parecidas ("there was a good friend" em 0,5 e 0,8) e se separarem depois do primeiro sorteio em que a temperatura muda a escolha.
+- Em nenhuma temperatura a história tem enredo: o modelo vê no máximo o que o estado oculto guarda, e as frases só se ligam por nomes e palavras repetidas. É o limite de uma RNN simples por caractere com 329 mil parâmetros.
+
+- **Conclusão:** a temperatura padrão do `generate.py` continua 1,0, a distribuição que o modelo aprendeu, que é a mais útil para estudar o modelo. Para ler, 0,8 dá o melhor texto: quase sem palavras inventadas e ainda variado.
 
 ## 3. Modelo final (E09)
 
 Responsável: Eduardo.
 
-- **Configuração:** melhor combinação de E02–E07, 120 min (a preencher).
-- **Curvas:** (a preencher)
-- **bpc na validação inteira:** (a preencher)
-- **Amostras em três temperaturas:** (a preencher)
+- **Configuração:** a base, que venceu ou empatou em todos os experimentos: TinyStories com maiúsculas (E02), texto de treino inteiro, 17,2 milhões de caracteres (E03), H 512 (E04), 50 passos de BPTT (E05), Adam 0,0005 (E06), lote 32 (E07), clipping 5, seed 1. Só o tempo muda: 120 min em vez de 20.
+
+```bash
+python -m scripts.train --learning-rate 0.0005 --max-minutes 120 --run-name E09-final-s1
+python -m scripts.evaluate runs/E09-final-s1 --fold-case
+python -m scripts.report E09 --extra runs/E06-adam0.0005-s1
+```
+
+| run | tempo | melhor bpc (trecho) | bpc (validação inteira) | bpc com caixa ignorada | caracteres vistos | passadas | caracteres/s |
+|---|---|---|---|---|---|---|---|
+| `E06-adam0.0005-s1` (a mesma configuração) | 20 min | 1,367 | 1,384 | 1,371 | 91,1 M | 5,3 | 82,1 k |
+| `E09-final-s1` | 120 min | 1,290 | **1,310** | 1,297 | 535 M | 31,1 | 80,3 k |
+
+- **Curvas:** tabela e curvas em [relatorio/E09.md](relatorio/E09.md) (com o run de 20 min ao lado).
+
+![E09: bpc de validação × caracteres vistos](relatorio/E09-val-chars.svg)
+
+- **bpc na validação inteira:** **1,310** bits por caractere (perda 0,908 nats, perplexidade 2,48), medido pelo `evaluate.py` nos 1,9 milhão de caracteres da validação com o `best.npz`. Ignorando a caixa, 1,297. Para comparar: o chute uniforme custa log₂ 65 = 6,02 bpc, e o run de 20 min, 1,384. As seis vezes mais tempo baixaram o bpc em 0,075.
+- **Como a curva andou:** o melhor trecho de validação veio no passo 219.000 (79 min, 20 passadas). Depois disso a mediana das avaliações ainda caiu um pouco: 0,933 nats entre os passos 100 mil e 200 mil, 0,917 depois. Mas as avaliações passaram a oscilar: em 47 avaliações depois do passo 100 mil a perda ficou mais de 0,05 nats acima do melhor valor até ali, com saltos de até 1,145 nats (passo 166.000). Na maioria desses saltos a perda de treino continua no lugar (0,88 no passo 166.000), então não é a instabilidade do Adam 0,002, em que treino e validação explodiam juntos. Também não é overfitting crescente: a diferença entre treino e validação fica em ~0,04–0,07 nats do meio ao fim. O mais provável é que, com taxa fixa, os pesos fiquem pulando em volta de um mínimo e algumas posições generalizem pior. Uma taxa que diminui com o tempo resolveria isso, mas não está no escopo. O `best.npz` guarda o melhor ponto, então o resultado não sofre com as oscilações.
+- **Viés de escolha do checkpoint:** o melhor ponto foi escolhido pelo trecho de 200 mil caracteres, que é o começo da validação inteira, então o 1,310 tem um pequeno viés otimista. Esse trecho é ~10% da validação inteira, e a diferença entre o trecho e a validação inteira, 0,02 bpc, é da mesma ordem dos outros runs.
+- **Amostras em três temperaturas:** ver o E08 (0,5, 0,8, 1,0 e 1,5, com e sem `--prime`). Uma amostra periódica do treino, do passo do melhor checkpoint (temperatura 1,0): "Wroke was a happy dog, Daddy was no. Helly, Tom had a lot of fun. The cat that shined and showed if they looked at a nice potartaving and when she heard a loud noise".
 
 ## 4. Limitações
 
@@ -512,4 +560,5 @@ Responsável: Eduardo.
 - **Run base compartilhado.** `E06-adam0.0005-s1` é a linha de base de cinco experimentos. Se ele tivesse tido um run atipicamente bom ou ruim, isso afetaria todas as comparações ao mesmo tempo. A seed 2 (`E02-caps-s2`, 1,383 contra 1,384 bpc) mostra que não foi o caso.
 - **Deriva de velocidade.** O run de 15 min do E01 mostrou que um treino sozinho não esquenta o Air a ponto de perder velocidade. Mesmo assim, os runs H 512 com maiúsculas rodaram a 82–84 mil caracteres/s até perto da meia-noite e a 79–80 mil depois (E03, `E02-caps-s2`, Adam 0,00025), 3–4% mais devagar, sem causa identificada (temperatura do ambiente, processos do sistema). Isso dá ~3 milhões de caracteres a menos em 20 min, um efeito no bpc menor que a régua de empate (no fim da curva do base, o trecho oscila ±0,01 nats nesse intervalo). Onde a velocidade importa (E03, E05, E07), as tabelas também comparam o mesmo intervalo de caracteres vistos.
 - **Validação como cauda fixa.** A validação é sempre o último 10% do arquivo, a mesma em todos os runs. Isso torna os runs comparáveis, mas os resultados valem para esse trecho do texto. Como as histórias do TinyStories não têm ordem temática, o trecho deve ser representativo, mas isso não foi verificado com outra divisão. Durante o treino, a validação é medida só nos primeiros 200 mil caracteres. A validação inteira, medida no fim com o `evaluate.py`, ficou a menos de 0,05 bpc do melhor valor do trecho em todos os runs (no máximo 0,044, no E03 com 1M), menos o Adagrad 0,2 (ver o E06).
+- **Taxa fixa e um run final só.** O treino não reduz a taxa de aprendizado com o tempo. Em 2 h, isso apareceu como oscilações da validação na segunda metade do E09 (ver a seção 3). O E09 tem uma seed só, e o 1,310 bpc dele carrega a mesma incerteza de ~0,006 bpc medida entre seeds.
 - **Pouco texto.** O "TinyStories" deste projeto é o arquivo de validação do dataset (~19 MB), não o de treino (~1,9 GB). O E03 mostra que mais texto ainda ajudava; com 2 h, o E09 dá ~33 passadas pelo mesmo texto.

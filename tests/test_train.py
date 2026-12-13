@@ -121,7 +121,7 @@ class TestArguments(unittest.TestCase):
         args = parse_args(["--run-name", "E04-h512-s1"])
         self.assertEqual(args.data, "data/processed/tinystories.txt")
         self.assertEqual((args.hidden_size, args.seq_length, args.batch_size), (512, 50, 32))
-        self.assertEqual((args.optimizer, args.learning_rate, args.clip), ("adam", 0.002, 5.0))
+        self.assertEqual((args.optimizer, args.learning_rate, args.clip), ("adam", 0.0005, 5.0))
         self.assertEqual((args.eval_every, args.eval_chars, args.sample_every), (500, 200_000, 1000))
         self.assertEqual((args.max_minutes, args.max_steps, args.seed), (20.0, None, 1))
 
