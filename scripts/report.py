@@ -3,6 +3,7 @@
 Uso (a partir da raiz do repositório):
     python -m scripts.report E04
     python -m scripts.report E04 --runs-dir runs --out-dir relatorio
+    python -m scripts.report E04 --extra runs/E00-base-s1   # inclui o run base na comparação
 
 Lê runs/E04-*/ (config.json, log.csv e summary.json, no formato dos contratos
 para experimentos do CLAUDE.md) e escreve em relatorio/:
@@ -96,6 +97,16 @@ def load_group(runs_dir, experiment_id):
         )
     run_dirs.sort(key=lambda path: natural_key(path.name))
     return [read_run(path) for path in run_dirs]
+
+
+def load_extra_runs(paths):
+    """Lê runs de fora do prefixo (por exemplo, o run base compartilhado por vários experimentos)."""
+    runs = []
+    for path in map(Path, paths):
+        if not (path / "config.json").is_file():
+            raise FileNotFoundError(f"{path} não tem config.json")
+        runs.append(read_run(path))
+    return runs
 
 
 def varying_config_keys(runs):
@@ -265,13 +276,17 @@ def environment_warnings(runs):
     return warnings
 
 
-def format_markdown(runs, experiment_id, runs_dir, chart_files):
+def format_markdown(runs, experiment_id, runs_dir, chart_files, extra_names=()):
     """O E04.md inteiro: título, tabela, legenda das colunas, avisos e imagens."""
+    command = f"python -m scripts.report {experiment_id}"
+    source = f"`{runs_dir}/{experiment_id}-*/`"
+    if extra_names:
+        command += "".join(f" --extra {runs_dir}/{name}" for name in extra_names)
+        source += " e " + ", ".join(f"`{runs_dir}/{name}/`" for name in extra_names)
     lines = [
         f"# {experiment_id}",
         "",
-        f"Gerado por `python -m scripts.report {experiment_id}` a partir de "
-        f"`{runs_dir}/{experiment_id}-*/` ({len(runs)} runs).",
+        f"Gerado por `{command}` a partir de {source} ({len(runs)} runs).",
         "",
         format_table(runs),
         "",
@@ -438,7 +453,7 @@ def chart_series(runs, x_column, x_divisor):
 # ---------------------------------------------------------------- principal
 
 
-def write_report(runs, experiment_id, runs_dir, out_dir):
+def write_report(runs, experiment_id, runs_dir, out_dir, extra_names=()):
     """Escreve o .md e os dois SVG em out_dir; devolve os caminhos escritos."""
     out_dir.mkdir(parents=True, exist_ok=True)
     y_title = "bpc de validação (trecho)"
@@ -461,7 +476,7 @@ def write_report(runs, experiment_id, runs_dir, out_dir):
     chart_files = [(title, filename) for filename, title, _ in charts]
     markdown_path = out_dir / f"{experiment_id}.md"
     markdown_path.write_text(
-        format_markdown(runs, experiment_id, runs_dir, chart_files), encoding="utf-8"
+        format_markdown(runs, experiment_id, runs_dir, chart_files, extra_names), encoding="utf-8"
     )
     return [markdown_path] + written
 
@@ -471,16 +486,20 @@ def parse_args(argv):
     parser.add_argument("experiment_id", help="prefixo dos runs, por exemplo E04 (lê E04-*/)")
     parser.add_argument("--runs-dir", default="runs", help="pasta com as pastas dos runs")
     parser.add_argument("--out-dir", default="relatorio", help="onde escrever o .md e os SVG")
+    parser.add_argument("--extra", action="append", default=[], metavar="PASTA",
+                        help="pasta de um run de fora do prefixo a incluir (pode repetir)")
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
     try:
-        runs = load_group(args.runs_dir, args.experiment_id)
+        extra = load_extra_runs(args.extra)
+        runs = extra + load_group(args.runs_dir, args.experiment_id)
     except FileNotFoundError as error:
         sys.exit(f"erro: {error}")
-    for path in write_report(runs, args.experiment_id, args.runs_dir, Path(args.out_dir)):
+    extra_names = [run["name"] for run in extra]
+    for path in write_report(runs, args.experiment_id, args.runs_dir, Path(args.out_dir), extra_names):
         print(f"Escrito {path}")
 
 

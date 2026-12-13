@@ -10,7 +10,7 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: já estão na `main` a limpeza de texto e o `prepare_data.py`, o vocabulário (`charrnn/text.py`), `batches.py`, `losses.py`, `optim.py`, `sampling.py`, `checkpoint.py`, as duas RNNs (`rnn.py`) com o gradcheck, o `train.py`, o `generate.py`, o `evaluate.py`, o `benchmark.py`, o `report.py` e o `check_refs.py`. O resto dos comandos e da estrutura descreve o plano; atualize este arquivo se algo mudar na implementação.
+Estado: projeto completo. Todo o código está na `main`: limpeza de texto e `prepare_data.py`, `charrnn/` inteiro (vocabulário, lotes, perdas, as duas RNNs com o gradcheck, otimizadores, amostragem, checkpoint) e os scripts `train`, `evaluate`, `generate`, `benchmark`, `report` e `check_refs`. Os experimentos E01–E09 rodaram (dezembro de 2026), com os runs em `runs/`, as tabelas e curvas em `relatorio/` e os resultados no `RELATORIO.md`; o modelo final é o `runs/E09-final-s1` (1,310 bpc; o `best.npz` fica só na máquina de quem treinou). Atualize este arquivo se algo mudar na implementação.
 
 Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
@@ -77,7 +77,7 @@ python -m scripts.prepare_data tinystories --lowercase   # variante só com min�
 python -m scripts.train --data data/processed/tinystories.txt --hidden-size 512 --max-minutes 20 --run-name E04-h512-s1
 python -m scripts.train --data data/processed/names.txt --batch-size 1 --hidden-size 128 --max-minutes 5 --run-name dev-names-s1  # SingleRNN (sem lotes)
 python -m scripts.evaluate runs/E04-h512-s1 --fold-case  # validação inteira no best.npz do run
-python -m scripts.report E04                             # tabela e curvas de todos os runs E04-*
+python -m scripts.report E04 --extra runs/E06-adam0.0005-s1  # tabela e curvas dos runs E04-* mais o run base
 python -m scripts.generate runs/E09-final-s1 --prime "Once upon a time" --temperature 0.8 --length 500
 python -m scripts.generate runs/E09-final-s1 --temperature 0.5 1.0 1.5  # mesma seed, uma amostra por temperatura
 python -m scripts.benchmark                              # grade do E01 (~3 min); --out relatorio/E01-benchmark.csv grava o CSV e um .json com a máquina
@@ -151,18 +151,18 @@ Estes contratos fazem todo run sair comparável e pronto para o relatório, sem 
 
 ### Configuração base
 
-Os experimentos mudam uma variável por vez a partir desta base. Um valor só vira decisão depois do experimento que o valida.
+Os experimentos mudam uma variável por vez a partir desta base. Um valor só vira decisão depois do experimento que o valida; os resultados estão no `RELATORIO.md`. A base inicial tinha Adam 0,002, instável nesta rede: o E06 rodou primeiro e trocou a taxa por 0,0005 antes dos outros experimentos.
 
-| Variável | Flag | Base provisória | Validada por |
+| Variável | Flag | Base (decidida pelos experimentos) | Validada por |
 |---|---|---|---|
-| Caixa das letras | `prepare_data --lowercase` | maiúsculas mantidas | E02 |
+| Caixa das letras | `prepare_data --lowercase` | maiúsculas mantidas (E02: melhores mesmo com a caixa ignorada) | E02 |
 | Dígitos | `prepare_data --keep-digits` | fora | — |
-| Texto de treino | `train --data`, `--train-chars` | TinyStories, arquivo de validação inteiro (~19 MB; 90% para treino) | E03 |
-| Tamanho oculto | `--hidden-size` | 512 | E04 |
+| Texto de treino | `train --data`, `--train-chars` | TinyStories, arquivo de validação inteiro (~19 MB; 90% para treino); menos texto foi pior | E03 |
+| Tamanho oculto | `--hidden-size` | 512 (vence em 20 min; H 1024 aprende mais por caractere, mas é 3× mais lenta) | E04 |
 | Passos de BPTT | `--seq-length` | 50 | E05 |
-| Otimizador e taxa | `--optimizer`, `--learning-rate` | Adam 0,002 (Adagrad: 0,1) | E06 |
+| Otimizador e taxa | `--optimizer`, `--learning-rate` | Adam 0,0005, padrão do `train.py` (Adagrad: 0,1) | E06 |
 | Lote | `--batch-size` | 32 (1 na `SingleRNN`) | E07 |
-| Temperatura | `generate --temperature` | 1,0 | E08 |
+| Temperatura | `generate --temperature` | 1,0 (padrão, a distribuição do modelo; 0,8 dá o texto mais legível) | E08 |
 | Clipping | `--clip` | 5,0 | — |
 | Avaliação | `--eval-every`, `--eval-chars` | 500 passos, 200 mil caracteres | — |
 | Amostras | `--sample-every` | 1000 passos, 200 caracteres | — |
@@ -170,7 +170,9 @@ Os experimentos mudam uma variável por vez a partir desta base. Um valor só vi
 | Limite de passos | `--max-steps` | nenhum (usado em testes e checagens rápidas) | — |
 | Seed | `--seed` | 1 (segunda seed: 2) | — |
 
-Medição preliminar, a substituir pelo E01. Foi um micro-benchmark de forward + backward em NumPy no MacBook Air M4, 3 s por configuração, `seq_length` 50. Com `B = 32`: H 128 ≈ 376 mil caracteres/s, H 256 ≈ 197 mil, H 512 ≈ 84 mil, H 1024 ≈ 22 mil. Sem lotes (H 256) ≈ 12 mil. Passar de V = 37 para 63 custa ~5%. Em 2 h, H 512 vê ~600 milhões de caracteres, ~30 passadas pelo arquivo de validação inteiro.
+Velocidades medidas no E01 (`relatorio/E01-benchmark.csv`, MacBook Air M4, `seq_length` 50, V = 65, B = 32): H 128 ≈ 405 mil caracteres/s, H 256 ≈ 213 mil, H 512 ≈ 85 mil, H 1024 ≈ 28 mil; a `SingleRNN` (B = 1) é ~18× mais lenta em H 512. Em 2 h, H 512 vê ~560 milhões de caracteres, ~33 passadas pelo treino do TinyStories.
+
+**Run base compartilhado:** a base aparece em vários experimentos, mas roda uma vez só; o run dela (`E06-adam0.0005-s1`, depois da troca de taxa) entra nas tabelas dos outros com `python -m scripts.report E04 --extra runs/E06-adam0.0005-s1`. `E00-base-s1` é a base original, com Adam 0,002.
 
 ### Datasets
 
@@ -213,7 +215,7 @@ Toda decisão do plano que pode ser medida vira um experimento, e todos entram n
 | E03 | Tamanho do texto de treino | `--train-chars` 1M / 3M / 10M / tudo | 1 | 4 | Eduardo |
 | E04 | Tamanho da rede | `--hidden-size` 128 / 256 / 512 / 1024 | 1 | 4 | Eduardo |
 | E05 | Passos de BPTT | `--seq-length` 25 / 50 / 100 | 1 | 3 | Eduardo |
-| E06 | Otimizador e taxa | Adagrad 0,05 / 0,1 / 0,2; Adam 0,001 / 0,002 / 0,005 | 1 | 6 | Eduardo |
+| E06 | Otimizador e taxa | Adagrad 0,05 / 0,1 / 0,2; Adam 0,00025 / 0,0005 / 0,001 / 0,002 / 0,005 | 1 | 8 | Eduardo |
 | E07 | Lote | `--batch-size` 32 / 128 | 1 | 2 | Eduardo |
 | E08 | Temperatura na geração | 0,5 / 0,8 / 1,0 / 1,5 no modelo do E09, com amostras lado a lado | — | — | Eduardo |
 | E09 | Treino final | melhor combinação de E02–E07, 120 min | 1 | 1 | Eduardo |
@@ -243,7 +245,7 @@ Regra geral: **cada pessoa é dona dos módulos que escreve e das seções `[Cxx
 | 4 | `train.py`: loop, BPTT truncado com estado levado entre lotes, validação periódica, limite de tempo real (C09, C15), todas as flags da base, `--train-chars`, `--eval-chars` e a pasta do run | ⇢ `checkpoint.py`; ⇢ `sampling.py` com temperatura (C16), usado pelo `train.py` para as amostras periódicas; ⇢ `prepare_data --lowercase` com maiúsculas como padrão (ajustar testes, C01 e C02) |
 | 5 | `report.py` (tabelas e curvas SVG) | — |
 
-As fases 0 a 4 e o `report.py` estão prontos. O restante foi redividido em duas etapas seguidas: a da Nicole, agora, termina tudo de que os experimentos dependem; a do Eduardo, depois, roda os experimentos e fecha o projeto de uma vez.
+Todas as fases estão prontas: a etapa A (Nicole) e a etapa B (Eduardo, experimentos, relatório e README) foram concluídas. A divisão abaixo fica como registro. Depois das fases 0 a 4 e do `report.py`, o restante foi redividido em duas etapas seguidas: a da Nicole, agora, termina tudo de que os experimentos dependem; a do Eduardo, depois, roda os experimentos e fecha o projeto de uma vez.
 
 **Etapa A — Nicole, agora (fases 4 e 5 e preparação da 6):**
 

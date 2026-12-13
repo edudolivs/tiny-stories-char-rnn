@@ -1,0 +1,13 @@
+{
+  "machine": "macOS-27.2.1-arm64-arm-64bit-Mach-O (arm)",
+  "git_commit": "f461c2e8464a0fa06860da5bcfb4982ff04c1417",
+  "python_version": "3.13.7",
+  "numpy_version": "2.5.5",
+  "seconds": 6.0,
+  "warmup_steps": 3,
+  "seq_length": 50,
+  "eval_every": 500,
+  "eval_chars": 200000,
+  "clip": 5.0,
+  "seed": 1
+}
