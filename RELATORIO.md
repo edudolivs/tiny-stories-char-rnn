@@ -160,18 +160,18 @@ O H = 128 vence nos primeiros passos, mas depois de uns 6.600 passos a validaç�
 
 ### Testes passando
 
-Em 12/12/2026, sobre a `main` com o `generate.py`, o `evaluate.py` e o `benchmark.py`:
+Contagem final, em 13/12/2026, sobre a `main` com o projeto completo (commit `3e3ae06`):
 
 ```
 $ python -m unittest discover -s tests
-Ran 260 tests in 1.494s
+Ran 262 tests in 1.933s
 
 OK (skipped=1)
 $ python -m scripts.check_refs
 OK: 17 conceitos, todos com marcador e seção
 ```
 
-O teste pulado é `TestRealDatasets`, que só roda quando há textos em `data/processed/` (a pasta fica fora do git). Esta seção deve ser atualizada com a contagem final quando o projeto fechar.
+O teste pulado é `TestRealDatasets`, que só roda quando há textos em `data/processed/` (a pasta fica fora do git).
 
 ## 2. Experimentos
 
