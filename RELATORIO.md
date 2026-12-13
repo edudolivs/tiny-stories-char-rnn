@@ -475,13 +475,19 @@ Observações:
 Responsável: Eduardo.
 
 - **Decisão que valida:** Temperatura na geração.
-- **Hipótese:** (a preencher)
+- **Hipótese:** a temperatura divide os logits antes do softmax (C16). Com 0,5 a distribuição fica concentrada: o texto deve sair com quase nenhum erro de grafia, mas repetitivo, preso às frases mais comuns do TinyStories ("Once upon a time", "They were happy"). Com 1,0 a amostra segue o modelo como ele foi treinado, com algumas palavras inventadas. Com 1,5 as letras raras ganham peso e as palavras se desfazem. O melhor equilíbrio entre correção e variedade deve ficar entre 0,8 e 1,0.
 - **Variável e valores:** `generate --temperature` 0,5 / 0,8 / 1,0 / 1,5 no modelo do E09, com amostras lado a lado.
-- **Configuração fixa:** (a preencher)
-- **Orçamento:** (a preencher)
-- **Seeds:** (a preencher)
-- **Máquina:** (a preencher)
-- **Runs:** (a preencher)
+- **Configuração fixa:** o `best.npz` do `E09-final-s1`; 400 caracteres por amostra; duas condições, sem `--prime` (começa depois de um `\n`) e com `--prime "Once upon a time"`.
+- **Orçamento:** só geração (segundos); nenhum treino.
+- **Seeds:** a seed 1 do `generate.py` nas quatro temperaturas, para a diferença entre as amostras vir só da temperatura (o mesmo sorteio uniforme passa por distribuições diferentes).
+- **Máquina:** a mesma dos outros experimentos.
+- **Runs:** `E09-final-s1` (nenhum run novo).
+
+```bash
+python -m scripts.generate runs/E09-final-s1 --temperature 0.5 0.8 1.0 1.5 --length 400 --seed 1
+python -m scripts.generate runs/E09-final-s1 --temperature 0.5 0.8 1.0 1.5 --length 400 --seed 1 --prime "Once upon a time"
+```
+
 - **Resultado:** (a preencher)
 - **Conclusão:** (a preencher)
 
@@ -496,4 +502,12 @@ Responsável: Eduardo.
 
 ## 4. Limitações
 
-(a preencher) Pontos a discutir: uma máquina só, poucas seeds, orçamento curto nos experimentos.
+- **Uma máquina só.** Todos os números de velocidade e de orçamento valem para o MacBook Air M4 com o NumPy 2.5.5 do venv. Em outra máquina, a proporção entre os tamanhos de rede (E01, E04) pode mudar, e com ela a configuração que vence no mesmo tempo.
+- **Poucas seeds.** Só a configuração base (com maiúsculas e em minúsculas) rodou com duas seeds. A régua de empate (~0,006 bpc na validação inteira) sai de dois pares de runs e é grosseira; os outros experimentos têm um run por valor. As diferenças que sustentam as conclusões (E02, E03, E04, E06, E07) ficam bem acima dela; a do E05 fica perto dela.
+- **Orçamento curto.** Cada run teve 20 min, e o E09 tem 120. Uma conclusão tirada com 20 min pode não valer com 2 h. O caso mais claro é o E04: a H 1024 aprende mais por caractere que a H 512 e só perde porque vê menos texto. Com 2 h, ela poderia vencer, e isso não foi medido. O mesmo vale para o E07, em que o lote 128 com uma taxa maior não foi testado.
+- **Uma variável por vez.** Os experimentos mudam uma variável a partir da base e não medem interações. Uma rede maior ou um lote maior podem pedir outra taxa de aprendizado, mas a taxa foi escolhida só para H 512 com lote 32.
+- **Base trocada no meio da noite.** A base original (Adam 0,002) era instável, como mostraram o E01 e o E06, e foi trocada por Adam 0,0005 antes dos outros experimentos (ver "Mudança de ordem depois do E01"). Os experimentos E02–E05 e E07 usam todos a base nova e saem comparáveis entre si. Mas a taxa foi escolhida antes deles, só com a rede base.
+- **Run base compartilhado.** `E06-adam0.0005-s1` é a linha de base de cinco experimentos. Se ele tivesse tido um run atipicamente bom ou ruim, isso afetaria todas as comparações ao mesmo tempo. A seed 2 (`E02-caps-s2`, 1,383 contra 1,384 bpc) mostra que não foi o caso.
+- **Deriva de velocidade.** O run de 15 min do E01 mostrou que um treino sozinho não esquenta o Air a ponto de perder velocidade. Mesmo assim, os runs H 512 com maiúsculas rodaram a 82–84 mil caracteres/s até perto da meia-noite e a 79–80 mil depois (E03, `E02-caps-s2`, Adam 0,00025), 3–4% mais devagar, sem causa identificada (temperatura do ambiente, processos do sistema). Isso dá ~3 milhões de caracteres a menos em 20 min, um efeito no bpc menor que a régua de empate (no fim da curva do base, o trecho oscila ±0,01 nats nesse intervalo). Onde a velocidade importa (E03, E05, E07), as tabelas também comparam o mesmo intervalo de caracteres vistos.
+- **Validação como cauda fixa.** A validação é sempre o último 10% do arquivo, a mesma em todos os runs. Isso torna os runs comparáveis, mas os resultados valem para esse trecho do texto. Como as histórias do TinyStories não têm ordem temática, o trecho deve ser representativo, mas isso não foi verificado com outra divisão. Durante o treino, a validação é medida só nos primeiros 200 mil caracteres. A validação inteira, medida no fim com o `evaluate.py`, ficou a menos de 0,05 bpc do melhor valor do trecho em todos os runs (no máximo 0,044, no E03 com 1M), menos o Adagrad 0,2 (ver o E06).
+- **Pouco texto.** O "TinyStories" deste projeto é o arquivo de validação do dataset (~19 MB), não o de treino (~1,9 GB). O E03 mostra que mais texto ainda ajudava; com 2 h, o E09 dá ~33 passadas pelo mesmo texto.
