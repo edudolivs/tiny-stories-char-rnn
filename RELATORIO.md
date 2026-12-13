@@ -232,7 +232,7 @@ O mesmo run mostrou um problema que não era objeto do E01: com Adam 0,002, a pe
   - B = 128 é 6% mais rápido que B = 32 em H 512 e 22% em H 1024; abaixo disso, quase não muda. A CPU já está ocupada com B = 32.
   - A `SingleRNN` é 18× mais lenta que B = 32 em H 512: serve para estudar o código, não para treinar no TinyStories.
   - A máquina não esquenta a ponto de perder velocidade, então a ordem dos runs na fila não favorece nenhum deles. Mesmo assim, a seed 2 da base roda no fim, como checagem.
-  - O tempo da avaliação periódica é 7–8% do treino em H 512 e H 1024 (B = 32), um custo aceitável para ter a curva de validação a cada 500 passos.
+  - O tempo da avaliação periódica é 8–9% do tempo em H 512 e H 1024 (B = 32), um custo aceitável para ter a curva de validação a cada 500 passos.
 
 ### E02 — Maiúsculas × minúsculas
 
