@@ -8,7 +8,7 @@ Métrica principal: bits por caractere na validação (`bpc = perda / ln 2`).
 - a taxa do Adam era o que mais importava: 0,002 era instável, e 0,0005 ganhou 0,22 bpc (E06);
 - manter as maiúsculas é melhor até na métrica que ignora a caixa (E02);
 - mais texto de treino sempre ajudou (E03);
-- H 512 é o melhor tamanho no tempo dado, embora H 1024 aprenda mais por caractere (E04);
+- H 512 é o melhor tamanho no tempo dado. A H 1024 aprende mais por caractere no começo, mas perdeu também com 2 h (E04, seção 3);
 - 50 passos de BPTT e lote 32 ganham por pouco, mais por velocidade que por aprendizado (E05, E07);
 - temperatura 0,8 dá o texto mais legível (E08).
 
@@ -364,7 +364,7 @@ Observações:
 - **A grade 2×2 não roda.** O CLAUDE.md previa uma grade H × treino só se E03 e E04 apontassem para os extremos maiores. O E03 aponta (texto inteiro), mas o E04 não (H 512, e não 1024).
 - **Fica uma dúvida para o E09.** Em 2 h, a H 1024 veria ~180 milhões de caracteres (11 passadas) e a H 512, ~560 milhões (33 passadas). Pela tabela, quando a H 512 triplica os caracteres vistos (de 28 para 90 milhões), ganha 0,115 nats, quase quatro vezes a vantagem da H 1024 no mesmo número de caracteres (0,030). Isso pesa a favor da H 512, mas não decide: em 2 h, a H 512 entra na faixa de passadas em que o E03 mostrou overfitting, e a H 1024 não. Responder exigiria dois treinos de 2 h, fora do orçamento.
 
-- **Conclusão:** manter H 512 (a base), que vence com 20 min e é a aposta mais segura para 2 h. A comparação com H 1024 num orçamento de 2 h fica registrada como pergunta em aberto nas limitações.
+- **Conclusão:** manter H 512 (a base), que vence com 20 min e é a aposta mais segura para 2 h. A dúvida sobre 2 h foi testada depois, com um run de H 1024 de 120 min (`E09-h1024-s1`, ver a seção 3): a H 1024 perdeu também, por 0,069 bpc.
 
 ### E05 — Passos de BPTT
 
@@ -548,14 +548,45 @@ python -m scripts.report E09 --extra runs/E06-adam0.0005-s1
 - **bpc na validação inteira:** **1,310** bits por caractere (perda 0,908 nats, perplexidade 2,48), medido pelo `evaluate.py` nos 1,9 milhão de caracteres da validação com o `best.npz`. Ignorando a caixa, 1,297. Para comparar: o chute uniforme custa log₂ 65 = 6,02 bpc, e o run de 20 min, 1,384. As seis vezes mais tempo baixaram o bpc em 0,075.
 - **Como a curva andou:** o melhor trecho de validação veio no passo 219.000 (79 min, 20 passadas). Depois disso a mediana das avaliações ainda caiu um pouco: 0,933 nats entre os passos 100 mil e 200 mil, 0,917 depois. Mas as avaliações passaram a oscilar: em 47 avaliações depois do passo 100 mil a perda ficou mais de 0,05 nats acima do melhor valor até ali, com saltos de até 1,145 nats (passo 166.000). Na maioria desses saltos a perda de treino continua no lugar (0,88 no passo 166.000), então não é a instabilidade do Adam 0,002, em que treino e validação explodiam juntos. Também não é overfitting crescente: a diferença entre treino e validação fica em ~0,04–0,07 nats do meio ao fim. O mais provável é que, com taxa fixa, os pesos fiquem pulando em volta de um mínimo e algumas posições generalizem pior. Uma taxa que diminui com o tempo resolveria isso, mas não está no escopo. O `best.npz` guarda o melhor ponto, então o resultado não sofre com as oscilações.
 - **Viés de escolha do checkpoint:** o melhor ponto foi escolhido pelo trecho de 200 mil caracteres, que é o começo da validação inteira, então o 1,310 tem um pequeno viés otimista. Esse trecho é ~10% da validação inteira, e a diferença entre o trecho e a validação inteira, 0,02 bpc, é da mesma ordem dos outros runs.
+### Comparação: H 1024 com 2 h
+
+O E04 deixou uma pergunta: com 2 h, a H 1024, que aprende mais por caractere, passaria a H 512? Para responder, rodei um segundo treino de 120 min, igual ao E09 em tudo menos H 1024. Ele rodou depois do E09, de manhã, na mesma máquina, na tomada; a velocidade (26,1 mil caracteres/s em média, de 23,9 a 27,8 mil) é a mesma do run de 20 min do E04 (26,2 mil).
+
+```bash
+python -m scripts.train --hidden-size 1024 --learning-rate 0.0005 --max-minutes 120 --run-name E09-h1024-s1
+python -m scripts.evaluate runs/E09-h1024-s1 --fold-case
+python -m scripts.report E09 --extra runs/E06-adam0.0005-s1
+```
+
+| run | H | parâmetros | caracteres vistos | passadas | melhor bpc (trecho) | passo do melhor | bpc (validação inteira) | bpc com caixa ignorada |
+|---|---|---|---|---|---|---|---|---|
+| `E09-final-s1` | 512 | 329 k | 535 M | 31,1 | 1,290 | 219.000 (79 min) | **1,310** | 1,297 |
+| `E09-h1024-s1` | 1024 | 1,18 M | 172 M | 10,0 | 1,353 | 57.000 (62 min) | 1,379 | 1,365 |
+
+Perda de treino (média) e mediana do trecho de validação, em nats, nos 10 milhões de caracteres antes de cada marca:
+
+| caracteres vistos | H 512: treino | H 512: validação | H 1024: treino | H 1024: validação |
+|---|---|---|---|---|
+| 30 M | 1,038 | 1,063 | 1,008 | 1,040 |
+| 60 M | 0,951 | 0,981 | 0,953 | 0,979 |
+| 100 M | 0,912 | 0,959 | 0,928 | 0,971 |
+| 140 M | 0,895 | 0,951 | 0,928 | 0,965 |
+| 172 M | 0,903 | 0,946 | 0,965 | 1,006 |
+
+Observações:
+- **A H 512 vence com folga:** 1,310 contra 1,379 bpc, onze vezes a régua de empate. Com 2 h, a H 1024 fica no nível da H 512 com 20 min (1,384).
+- **A vantagem da H 1024 por caractere some cedo.** Ela está à frente até ~60 milhões de caracteres, como no E04. Depois disso a H 512 passa à frente com os mesmos caracteres vistos, e a H 1024 nunca mais melhora: o melhor ponto foi aos 62 min (5,3 passadas), e o resto do treino só oscilou.
+- **Não é overfitting.** A perda de treino da H 1024 para de cair em ~0,93 nats e no fim sobe para 0,965. Se ela estivesse decorando o texto, o treino continuaria caindo enquanto a validação sobe. Aqui os dois pioram juntos: é o otimizador que não consegue mais avançar. A validação teve 39 saltos de mais de 0,05 nats acima do melhor valor (de 216 avaliações). A causa mais provável é a taxa: 0,0005 foi escolhida no E06 para a H 512, e uma rede com `W_hh` quatro vezes maior tende a pedir passos menores.
+- **O que a comparação responde e o que não responde.** Com a taxa da base, a escolha de H 512 para o E09 estava certa. Não fica respondido se a H 1024 com uma taxa menor (por exemplo 0,00025) ou com uma taxa que diminui com o tempo passaria a H 512. Seria um terceiro treino de 2 h.
+
 - **Amostras em três temperaturas:** ver o E08 (0,5, 0,8, 1,0 e 1,5, com e sem `--prime`). Uma amostra periódica do treino, do passo do melhor checkpoint (temperatura 1,0): "Wroke was a happy dog, Daddy was no. Helly, Tom had a lot of fun. The cat that shined and showed if they looked at a nice potartaving and when she heard a loud noise".
 
 ## 4. Limitações
 
 - **Uma máquina só.** Todos os números de velocidade e de orçamento valem para o MacBook Air M4 com o NumPy 2.5.5 do venv. Em outra máquina, a proporção entre os tamanhos de rede (E01, E04) pode mudar, e com ela a configuração que vence no mesmo tempo.
 - **Poucas seeds.** Só a configuração base (com maiúsculas e em minúsculas) rodou com duas seeds. A régua de empate (~0,006 bpc na validação inteira) sai de dois pares de runs e é grosseira; os outros experimentos têm um run por valor. As diferenças que sustentam as conclusões (E02, E03, E04, E06, E07) ficam bem acima dela; a do E05 fica perto dela.
-- **Orçamento curto.** Cada run teve 20 min, e o E09 tem 120. Uma conclusão tirada com 20 min pode não valer com 2 h. O caso mais claro é o E04: a H 1024 aprende mais por caractere que a H 512 e só perde porque vê menos texto. Com 2 h, ela poderia vencer, e isso não foi medido. O mesmo vale para o E07, em que o lote 128 com uma taxa maior não foi testado.
-- **Uma variável por vez.** Os experimentos mudam uma variável a partir da base e não medem interações. Uma rede maior ou um lote maior podem pedir outra taxa de aprendizado, mas a taxa foi escolhida só para H 512 com lote 32.
+- **Orçamento curto.** Cada run teve 20 min, e o E09 tem 120. Uma conclusão tirada com 20 min pode não valer com 2 h. O caso mais claro era o E04: a H 1024 aprende mais por caractere que a H 512 e, com 20 min, só perde por ver menos texto. Esse caso foi medido depois com 2 h (seção 3), e a H 512 continuou vencendo. Não foi medido o E07, em que o lote 128 com uma taxa maior não foi testado.
+- **Uma variável por vez.** Os experimentos mudam uma variável a partir da base e não medem interações. Uma rede maior ou um lote maior podem pedir outra taxa de aprendizado, mas a taxa foi escolhida só para H 512 com lote 32. A H 1024 com 2 h (seção 3) parou de melhorar no meio do treino, o que sugere justamente uma taxa alta demais para ela.
 - **Base trocada no meio da noite.** A base original (Adam 0,002) era instável, como mostraram o E01 e o E06, e foi trocada por Adam 0,0005 antes dos outros experimentos (ver "Mudança de ordem depois do E01"). Os experimentos E02–E05 e E07 usam todos a base nova e saem comparáveis entre si. Mas a taxa foi escolhida antes deles, só com a rede base.
 - **Run base compartilhado.** `E06-adam0.0005-s1` é a linha de base de cinco experimentos. Se ele tivesse tido um run atipicamente bom ou ruim, isso afetaria todas as comparações ao mesmo tempo. A seed 2 (`E02-caps-s2`, 1,383 contra 1,384 bpc) mostra que não foi o caso.
 - **Deriva de velocidade.** O run de 15 min do E01 mostrou que um treino sozinho não esquenta o Air a ponto de perder velocidade. Mesmo assim, os runs H 512 com maiúsculas rodaram a 82–84 mil caracteres/s até perto da meia-noite e a 79–80 mil depois (E03, `E02-caps-s2`, Adam 0,00025), 3–4% mais devagar, sem causa identificada (temperatura do ambiente, processos do sistema). Isso dá ~3 milhões de caracteres a menos em 20 min, um efeito no bpc menor que a régua de empate (no fim da curva do base, o trecho oscila ±0,01 nats nesse intervalo). Onde a velocidade importa (E03, E05, E07), as tabelas também comparam o mesmo intervalo de caracteres vistos.
