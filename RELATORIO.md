@@ -177,7 +177,9 @@ A configuração base é a do CLAUDE.md e dos padrões do `train.py`: TinyStorie
 python -m scripts.train --run-name E00-base-s1
 ```
 
-Todos os runs de E00 a E07 rodam em sequência na mesma noite, nesta ordem: E00, E04, E03, E05, E06, E07, E02 (a seed 2 da base por último). Cada um é seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
+Todos os runs de E00 a E07 rodam em sequência na mesma noite, cada um seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
+
+**Mudança de ordem depois do E01.** A ordem planejada era E00, E04, E03, E05, E06, E07 e E02. O run de 15 min do E01, que usa a configuração base, mostrou picos de instabilidade com Adam 0,002 (ver o resultado do E01). Com picos, a comparação dos outros experimentos dependeria de quando cada run tem um pico, e não da variável medida. Por isso o E06 (otimizador e taxa) roda logo depois do E00, e a configuração vencedora do E06 passa a ser a base dos experimentos seguintes (E04, E03, E05, E07 e E02). Se a vencedora for outra que não Adam 0,002, o run dela no E06 faz o papel do `E00-base-s1` nas tabelas desses experimentos. Isso não custa runs a mais.
 
 ### E01 — Orçamento de tempo
 
@@ -200,8 +202,37 @@ python -m scripts.train --max-minutes 15 --run-name E01-heat-s1
 python -m scripts.benchmark --out relatorio/E01-benchmark.csv
 ```
 
-- **Resultado:** (a preencher)
-- **Conclusão:** (a preencher)
+- **Resultado:** velocidade de treino (forward + backward + Adam), em mil caracteres por segundo, com V = 65 e, entre parênteses, a velocidade efetiva, que desconta o tempo da avaliação periódica (500 passos, 200 mil caracteres). Todas as medidas são do `relatorio/E01-benchmark.csv`; a diferença entre as duas passadas ficou abaixo de 1% em quase todas as configurações (no máximo 9%, na `SingleRNN` com H 512).
+
+| H | B = 1 (`SingleRNN`) | B = 32 | B = 128 | avaliação de 200 mil caracteres |
+|---|---|---|---|---|
+| 128 | 28,6 (22,7) | 405 (363) | 437 (424) | 0,23 s |
+| 256 | 13,8 (11,5) | 213 (195) | 214 (209) | 0,36 s |
+| 512 | 4,7 (4,1) | 84,8 (78,2) | 90,2 (88,2) | 0,79 s |
+| 1024 | 1,19 (1,06) | 28,0 (25,6) | 34,2 (33,2) | 2,69 s |
+
+Com V = 39 a velocidade sobe 9% em H 128, 4,5% em H 512 e 2,5% em H 1024 (B = 32): a camada de saída pesa menos quanto maior é H.
+
+Caracteres vistos por orçamento, com a velocidade efetiva de B = 32 e os 17,2 milhões de caracteres de treino do TinyStories:
+
+| H | em 20 min | passadas | em 2 h | passadas |
+|---|---|---|---|---|
+| 128 | 436 milhões | 25 | 2,6 bilhões | 152 |
+| 256 | 234 milhões | 14 | 1,4 bilhão | 82 |
+| 512 | 94 milhões | 5,5 | 563 milhões | 33 |
+| 1024 | 31 milhões | 1,8 | 184 milhões | 11 |
+
+O run de 15 min (`E01-heat-s1`, configuração base) treinou a 84,6 mil caracteres/s em média. A coluna `chars_per_s` do `log.csv` foi de 84,1 mil na primeira avaliação a 84,7 mil na última, sem queda: com um processo de treino só, o Air M4 não perdeu velocidade em 15 min. O benchmark, rodado logo depois com a máquina quente, deu 84,8 mil para a mesma configuração. Os 70,3 milhões de caracteres vistos em 900 s dão 78,1 mil por segundo de tempo real, igual à velocidade efetiva projetada pelo benchmark.
+
+O mesmo run mostrou um problema que não era objeto do E01: com Adam 0,002, a perda tem picos. A validação (trecho de 200 mil caracteres) chegou a 1,108 nats (1,60 bpc) no passo 14.000 e depois subiu para 2,14 nats no passo 21.500, junto com a perda de treino (2,20). O run se recuperou devagar e teve outros saltos menores (passos 30.500 e 39.500), terminando em 1,143 nats, pior que o mínimo. Não é overfitting, porque treino e validação sobem juntos: é instabilidade do otimizador. Isso entra no E06 (ver lá).
+
+- **Conclusão:**
+  - Cabe H 512 com folga no orçamento: em 2 h são ~33 passadas pelo TinyStories.
+  - H 1024 custa 3× o tempo por caractere de H 512 (com B = 32) e veria só ~1,8 passada em 20 min, o que já antecipa a desvantagem dele no E04 com orçamento curto.
+  - B = 128 é 6% mais rápido que B = 32 em H 512 e 22% em H 1024; abaixo disso, quase não muda. A CPU já está ocupada com B = 32.
+  - A `SingleRNN` é 18× mais lenta que B = 32 em H 512: serve para estudar o código, não para treinar no TinyStories.
+  - A máquina não esquenta a ponto de perder velocidade, então a ordem dos runs na fila não favorece nenhum deles. Mesmo assim, a seed 2 da base roda no fim, como checagem.
+  - O tempo da avaliação periódica é 7–8% do treino em H 512 e H 1024 (B = 32), um custo aceitável para ter a curva de validação a cada 500 passos.
 
 ### E02 — Maiúsculas × minúsculas
 
