@@ -158,7 +158,7 @@ Os experimentos mudam uma variável por vez a partir desta base. Um valor só vi
 | Caixa das letras | `prepare_data --lowercase` | maiúsculas mantidas (E02: melhores mesmo com a caixa ignorada) | E02 |
 | Dígitos | `prepare_data --keep-digits` | fora | — |
 | Texto de treino | `train --data`, `--train-chars` | TinyStories, arquivo de validação inteiro (~19 MB; 90% para treino); menos texto foi pior | E03 |
-| Tamanho oculto | `--hidden-size` | 512 (vence em 20 min; H 1024 aprende mais por caractere, mas é 3× mais lenta) | E04 |
+| Tamanho oculto | `--hidden-size` | 512 (vence em 20 min e em 2 h; H 1024 é 3× mais lenta e, com Adam 0,0005, para de melhorar no meio do treino) | E04 |
 | Passos de BPTT | `--seq-length` | 50 | E05 |
 | Otimizador e taxa | `--optimizer`, `--learning-rate` | Adam 0,0005, padrão do `train.py` (Adagrad: 0,1) | E06 |
 | Lote | `--batch-size` | 32 (1 na `SingleRNN`) | E07 |
