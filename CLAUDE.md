@@ -10,7 +10,7 @@ Plano completo (fonte de verdade para decisões): https://claude.ai/artifact/MxS
 
 Equipe: **Eduardo** e **Nicole**. A divisão de trabalho está em [Divisão do trabalho](#divisão-do-trabalho).
 
-Estado: projeto completo. Todo o código está na `main`: limpeza de texto e `prepare_data.py`, `charrnn/` inteiro (vocabulário, lotes, perdas, as duas RNNs com o gradcheck, otimizadores, amostragem, checkpoint) e os scripts `train`, `evaluate`, `generate`, `benchmark`, `report` e `check_refs`. Os experimentos E01–E09 rodaram (dezembro de 2026), com os runs em `runs/`, as tabelas e curvas em `relatorio/` e os resultados no `RELATORIO.md`; o modelo final é o `runs/E09-final-s1` (1,310 bpc; o `best.npz` fica só na máquina de quem treinou). Atualize este arquivo se algo mudar na implementação.
+Estado: projeto completo. Todo o código está na `main`: limpeza de texto e `prepare_data.py`, `charrnn/` inteiro (vocabulário, lotes, perdas, as duas RNNs com o gradcheck, otimizadores, amostragem, checkpoint) e os scripts `train`, `evaluate`, `generate`, `benchmark`, `report` e `check_refs`. Os experimentos E01–E09 rodaram (dezembro de 2026), com os runs em `runs/`, as tabelas e curvas em `relatorio/` e os resultados no `RELATORIO.md`; o modelo final é o `runs/E09-final-s1` (1,310 bpc), e o `best.npz` dele está no git, o único checkpoint versionado. Atualize este arquivo se algo mudar na implementação.
 
 Toda escolha de dados, modelo e treino é tratada como **variável de experimento**: tem uma flag, um valor base provisório e um experimento (`E01`…`E09`) que a valida. Todos os experimentos entram no relatório final `RELATORIO.md`. Veja [Configuração base](#configuração-base) e [Experimentos e relatório](#experimentos-e-relatório).
 
@@ -110,7 +110,7 @@ scripts/        # prepare_data, train, evaluate, generate, benchmark, report, ch
 tests/          # gradcheck, formas das matrizes, encode/decode, equivalência Single×Batched
 data/raw/       # textos baixados, sem alteração (fora do git)
 data/processed/ # textos limpos, um arquivo por variante (fora do git)
-runs/           # uma pasta por run de treino; vai para o git, menos os .npz
+runs/           # uma pasta por run de treino; vai para o git, menos os .npz (exceto o do E09-final-s1)
 relatorio/      # tabelas e curvas SVG geradas pelo report.py
 RELATORIO.md    # relatório final: validação da implementação + experimentos
 ```
@@ -145,7 +145,7 @@ Estes contratos fazem todo run sair comparável e pronto para o relatório, sem 
   - `config.json`: `run_name`; uma chave por flag do `train.py`, com o nome da [Configuração base](#configuração-base) em snake_case: `data` (caminho do texto), `train_chars` (`null` = treino inteiro), `hidden_size`, `seq_length`, `batch_size`, `optimizer` (`"sgd"`, `"adagrad"` ou `"adam"`), `learning_rate`, `clip`, `eval_every`, `eval_chars`, `sample_every`, `max_minutes`, `max_steps` (`null` = sem limite de passos), `seed`; e mais `git_commit` (`git rev-parse HEAD`), `vocab_size` (`V`), `num_params`, `num_train_chars` (depois do corte de `--train-chars`), `num_val_chars`, `machine` (`platform.platform()` e `platform.processor()` numa string só), `python_version`, `numpy_version`. Flag nova no `train.py` = chave nova aqui.
   - `log.csv`: cabeçalho `step,elapsed_s,chars_seen,epoch,train_loss,val_loss,chars_per_s`; uma linha a cada `eval_every` passos e uma última quando o treino para. `epoch` = passadas pelo treino, fracionária (`chars_seen / num_train_chars`); `train_loss` = média dos passos desde a linha anterior; `val_loss` = perda nos primeiros `eval_chars` caracteres da validação, medida como em "Avaliação periódica"; `chars_per_s` = velocidade de treino desde a linha anterior, sem o tempo de avaliação e de amostras (comparável ao `benchmark.py`; mostra a perda de velocidade quando o Air esquenta).
   - `samples.txt`: as amostras periódicas, cada uma com o passo em que foi gerada.
-  - `best.npz`: checkpoint de menor `val_loss` (fora do git).
+  - `best.npz`: checkpoint de menor `val_loss` (fora do git; a exceção, no `.gitignore`, é o do modelo final, `runs/E09-final-s1/best.npz`).
   - `summary.json`, escrito quando o treino para: `best_val_loss`, `best_step`, `best_elapsed_s`, `steps`, `elapsed_s`, `chars_seen`, `epochs`, `mean_chars_per_s` (mesma definição de `chars_per_s`, no treino inteiro), `stop_reason` (`"max_minutes"`, `"max_steps"`, `"interrupted"` com Ctrl+C ou `"diverged"` com perda NaN). O `evaluate.py` acrescenta, preservando as outras chaves, `full_val_loss` e `full_val_bpc` (validação inteira, no `best.npz`) e, só com `--fold-case`, `full_val_bpc_folded`.
 - **Métrica principal:** bits por caractere na validação (`bpc = perda / ln 2`). Modelos com vocabulários diferentes (E02) não se comparam pelo bpc de cada um, porque o modelo com maiúsculas também precisa prever a caixa. Para isso, `evaluate.py --fold-case` soma as probabilidades de cada par (`a` + `A`, …) e mede a perda sobre o texto em minúsculas, que é o mesmo alvo para os dois modelos. O relatório mostra as duas métricas.
 
