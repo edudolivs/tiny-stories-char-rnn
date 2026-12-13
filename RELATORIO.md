@@ -174,8 +174,10 @@ Cada experimento muda uma variável a partir da configuração base (seção "Co
 A configuração base é a do CLAUDE.md e dos padrões do `train.py`: TinyStories com maiúsculas, H 512, `seq_length` 50, lote 32, Adam 0,002, clipping 5, avaliação a cada 500 passos nos primeiros 200 mil caracteres da validação, 20 min de tempo real, seed 1. Ela aparece em seis comparações (E02 com maiúsculas, E03 com o treino inteiro, E04 com H 512, E05 com 50 passos, E06 com Adam 0,002 e E07 com lote 32). Em vez de rodar seis vezes o mesmo treino, ela roda uma vez, como `E00-base-s1`, e entra em cada tabela com `report.py <ID> --extra runs/E00-base-s1`. Assim a noite tem 18 runs de 20 min em vez de 23.
 
 ```bash
-python -m scripts.train --run-name E00-base-s1
+python -m scripts.train --learning-rate 0.002 --run-name E00-base-s1
 ```
+
+Depois do E06 o padrão do `train.py` passou a ser Adam 0,0005, a nova base. Por isso os comandos do E00 e do E01 passam `--learning-rate 0.002` explicitamente, e os dos outros experimentos passam `--learning-rate 0.0005` (como foram rodados, antes da troca do padrão).
 
 Todos os runs de E00 a E07 rodam em sequência na mesma noite, cada um seguido de `python -m scripts.evaluate runs/<run> --fold-case`.
 
@@ -198,7 +200,7 @@ Responsável: Eduardo.
 ```bash
 python -m scripts.prepare_data tinystories
 python -m scripts.prepare_data tinystories --lowercase
-python -m scripts.train --max-minutes 15 --run-name E01-heat-s1
+python -m scripts.train --learning-rate 0.002 --max-minutes 15 --run-name E01-heat-s1
 python -m scripts.benchmark --out relatorio/E01-benchmark.csv
 ```
 

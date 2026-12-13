@@ -31,8 +31,8 @@ from charrnn.sampling import sample
 from charrnn.text import Vocabulary
 
 OPTIMIZERS = {"sgd": SGD, "adagrad": Adagrad, "adam": Adam}
-# taxas da Configuração base; o SGD não tem uma, então exige --learning-rate
-DEFAULT_LEARNING_RATES = {"adagrad": 0.1, "adam": 0.002}
+# taxas da Configuração base (Adam 0,0005 validado no E06); o SGD não tem uma, então exige --learning-rate
+DEFAULT_LEARNING_RATES = {"adagrad": 0.1, "adam": 0.0005}
 
 LOG_COLUMNS = ("step", "elapsed_s", "chars_seen", "epoch", "train_loss", "val_loss", "chars_per_s")
 SAMPLE_LENGTH = 200
@@ -54,7 +54,7 @@ def parse_args(argv):
     parser.add_argument("--batch-size", type=int, default=32, help="1 = SingleRNN")
     parser.add_argument("--optimizer", choices=sorted(OPTIMIZERS), default="adam")
     parser.add_argument("--learning-rate", type=float, default=None,
-                        help="padrão: 0.002 no Adam, 0.1 no Adagrad")
+                        help="padrão: 0.0005 no Adam, 0.1 no Adagrad")
     parser.add_argument("--clip", type=float, default=5.0)
     parser.add_argument("--eval-every", type=int, default=500, help="passos entre avaliações")
     parser.add_argument("--eval-chars", type=int, default=200_000,

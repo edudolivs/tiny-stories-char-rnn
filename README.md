@@ -44,7 +44,7 @@ Avaliar na validação inteira, gerar texto e montar a tabela e as curvas de um 
 ```bash
 python -m scripts.evaluate runs/meu-run-s1 --fold-case
 python -m scripts.generate runs/meu-run-s1 --prime "Once upon a time" --temperature 0.5 1.0 1.5 --length 500
-python -m scripts.report E04 --extra runs/E00-base-s1
+python -m scripts.report E04 --extra runs/E06-adam0.0005-s1
 ```
 
 Medir a velocidade da máquina (grade do E01) e conferir os marcadores `[Cxx]`:
